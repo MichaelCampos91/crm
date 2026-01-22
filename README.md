@@ -1,66 +1,90 @@
 # CRM - Sistema de Qualificação de Leads
 
-Sistema completo de CRM para qualificação de leads, desenvolvido com Next.js, React, Tailwind CSS e Node.js.
+Sistema completo de CRM para qualificação de leads, desenvolvido com Next.js 14 (App Router), React, Tailwind CSS e PostgreSQL.
 
 ## Estrutura do Projeto
 
 ```
 crm/
-├── frontend/          # Next.js + React + Tailwind
-├── backend/          # Node.js + Express + SQLite
-└── README.md
+├── app/
+│   ├── api/          # Route Handlers (API)
+│   ├── admin/        # Páginas administrativas
+│   ├── login/        # Página de login
+│   ├── quiz/         # Quiz público
+│   └── layout.tsx     # Layout raiz
+├── components/        # Componentes React
+├── lib/              # Utilitários (database, auth, logger, api)
+├── database/         # Schemas e seeds SQL
+├── public/           # Arquivos estáticos
+└── package.json      # Dependências unificadas
 ```
 
 ## Tecnologias
 
-- **Frontend**: Next.js 14, React 18, Tailwind CSS, shadcn/ui
-- **Backend**: Node.js, Express, SQLite
+- **Framework**: Next.js 14 (App Router)
+- **Frontend**: React 18, Tailwind CSS, shadcn/ui
+- **Backend**: Next.js Route Handlers (API Routes)
+- **Banco de Dados**: PostgreSQL
 - **Autenticação**: JWT com httpOnly cookies
 - **API de CEP**: ViaCEP (gratuita)
 
 ## Instalação
 
-### Backend
+### 1. Instalar dependências
 
 ```bash
-cd backend
 npm install
 ```
 
-Criar arquivo `.env`:
-```
-PORT=3001
-JWT_SECRET=seu-secret-key-aqui
+### 2. Configurar variáveis de ambiente
+
+Criar arquivo `.env.local` na raiz do projeto:
+
+```env
+# Banco de Dados
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=crm_db
+DB_USER=seu_usuario
+DB_PASSWORD=sua_senha
+DB_SSL=false
+
+# Autenticação
+JWT_SECRET=seu-secret-key-aqui-mude-em-producao
+
+# Ambiente
 NODE_ENV=development
-FRONTEND_URL=http://localhost:3000
 ```
 
-Inicializar banco de dados:
+### 3. Inicializar banco de dados
+
+Execute o schema SQL no seu PostgreSQL:
+
 ```bash
-npm run db:migrate
-npm run db:seed
+# Via psql
+psql -U seu_usuario -d crm_db -f database/schema.sql
+
+# Ou via pgAdmin
+# Abra o arquivo database/schema.sql e execute no pgAdmin
 ```
 
-Iniciar servidor:
+Execute o seed para criar o admin padrão:
+
+```bash
+psql -U seu_usuario -d crm_db -f database/seed_admin.sql
+```
+
+### 4. Iniciar servidor de desenvolvimento
+
 ```bash
 npm run dev
 ```
 
-### Frontend
-
-```bash
-cd frontend
-npm install
-```
-
-Iniciar servidor de desenvolvimento:
-```bash
-npm run dev
-```
+O servidor estará disponível em `http://localhost:3000`
 
 ## Credenciais Padrão
 
-Após executar `npm run db:seed` no backend:
+Após executar o seed:
 
 - **Email**: admin@crm.com
 - **Senha**: admin123
@@ -92,7 +116,7 @@ Após executar `npm run db:seed` no backend:
 ## Endpoints da API
 
 ### Públicos
-- `GET /api/leads/check/:phone` - Verifica se lead existe
+- `GET /api/leads/check/[phone]` - Verifica se lead existe
 - `POST /api/leads` - Cria/atualiza lead
 - `POST /api/auth/login` - Login admin
 
@@ -102,6 +126,7 @@ Após executar `npm run db:seed` no backend:
 - `GET /api/metrics/locations` - Leads por localização
 - `GET /api/system/status` - Status do sistema
 - `GET /api/system/logs` - Logs via SSE
+- `GET /api/system/logs/list` - Lista de logs paginada
 - `GET /api/auth/me` - Dados do usuário autenticado
 
 ## Estrutura do Banco de Dados
@@ -117,18 +142,30 @@ Após executar `npm run db:seed` no backend:
 
 ## Desenvolvimento
 
-### Backend
-- Porta padrão: 3001
-- Banco de dados: SQLite (arquivo `crm.db` na pasta `backend/src/database/`)
+### Scripts disponíveis
 
-### Frontend
-- Porta padrão: 3000
-- Proxy de API configurado em `next.config.js`
+- `npm run dev` - Inicia servidor de desenvolvimento
+- `npm run build` - Build para produção
+- `npm run start` - Inicia servidor de produção
+- `npm run lint` - Executa linter
+
+### Porta padrão
+- **Desenvolvimento**: 3000 (Next.js)
 
 ## Produção
 
-1. Configure variáveis de ambiente adequadas
+1. Configure variáveis de ambiente adequadas no `.env.local`
 2. Altere `JWT_SECRET` para um valor seguro
-3. Configure `FRONTEND_URL` com a URL de produção
-4. Execute `npm run build` no frontend
-5. Execute `npm start` no backend
+3. Configure `DB_SSL=true` se usar banco remoto
+4. Execute `npm run build`
+5. Execute `npm start`
+
+## Arquitetura
+
+O projeto utiliza uma arquitetura monolítica Next.js, onde:
+
+- **Frontend e Backend** estão no mesmo projeto Next.js
+- **APIs** são implementadas como Route Handlers em `app/api/`
+- **Banco de dados** é acessado via `lib/database.ts`
+- **Autenticação** é gerenciada via JWT em cookies httpOnly
+- **Logs** são salvos no banco e transmitidos via SSE para o dashboard

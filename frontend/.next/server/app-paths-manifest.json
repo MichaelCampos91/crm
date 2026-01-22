@@ -1,6 +1,0 @@
-{
-  "/login/page": "app/login/page.js",
-  "/quiz/page": "app/quiz/page.js",
-  "/admin/leads/page": "app/admin/leads/page.js",
-  "/admin/dashboard/page": "app/admin/dashboard/page.js"
-}
