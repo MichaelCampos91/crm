@@ -14,9 +14,10 @@ interface DatePickerProps {
   onDateChange: (date: Date | undefined) => void
   placeholder?: string
   disabled?: boolean
+  allowPastDates?: boolean
 }
 
-export function DatePicker({ date, onDateChange, placeholder = "Selecione a data", disabled }: DatePickerProps) {
+export function DatePicker({ date, onDateChange, placeholder = "Selecione a data", disabled, allowPastDates = false }: DatePickerProps) {
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -37,7 +38,7 @@ export function DatePicker({ date, onDateChange, placeholder = "Selecione a data
           mode="single"
           selected={date}
           onSelect={onDateChange}
-          disabled={(date) => date < new Date()}
+          disabled={allowPastDates ? undefined : (date) => date < new Date()}
           initialFocus
         />
       </PopoverContent>

@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DatePicker } from "@/components/quiz/DatePicker"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { CalendarIcon, Search, MessageCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Loader2 } from "lucide-react"
+import { CalendarIcon, Search, MessageCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Loader2, X } from "lucide-react"
 import { leadsApi } from "@/lib/api"
 import { formatPhone, formatDateTime } from "@/lib/utils"
 
@@ -23,7 +23,7 @@ export default function LeadsPage() {
   const [leads, setLeads] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
-  const [selectedDate, setSelectedDate] = useState<Date | undefined>(new Date())
+  const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined)
   const [sort, setSort] = useState("created_at")
   const [order, setOrder] = useState<"asc" | "desc">("desc")
   const [pagination, setPagination] = useState({
@@ -97,6 +97,11 @@ export default function LeadsPage() {
     return pages
   }
 
+  const handleClearDate = () => {
+    setSelectedDate(undefined)
+    setPagination((prev) => ({ ...prev, current_page: 1 }))
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -120,23 +125,36 @@ export default function LeadsPage() {
           </div>
 
           {/* Data */}
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button variant="outline" className="w-full justify-start text-left font-normal">
-                <CalendarIcon className="mr-2 h-4 w-4" />
-                {selectedDate ? format(selectedDate, "dd/MM/yyyy") : "Selecione a data"}
+          <div className="flex gap-2">
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" className="w-full justify-start text-left font-normal">
+                  <CalendarIcon className="mr-2 h-4 w-4" />
+                  {selectedDate ? format(selectedDate, "dd/MM/yyyy") : "Todas as datas"}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto p-0" align="start">
+                <DatePicker
+                  date={selectedDate}
+                  onDateChange={(date) => {
+                    setSelectedDate(date)
+                    setPagination((prev) => ({ ...prev, current_page: 1 }))
+                  }}
+                  allowPastDates={true}
+                />
+              </PopoverContent>
+            </Popover>
+            {selectedDate && (
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={handleClearDate}
+                title="Limpar filtro de data"
+              >
+                <X className="h-4 w-4" />
               </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-auto p-0" align="start">
-              <DatePicker
-                date={selectedDate}
-                onDateChange={(date) => {
-                  setSelectedDate(date)
-                  setPagination((prev) => ({ ...prev, current_page: 1 }))
-                }}
-              />
-            </PopoverContent>
-          </Popover>
+            )}
+          </div>
 
           {/* Ordenação */}
           <Select value={sort} onValueChange={setSort}>
