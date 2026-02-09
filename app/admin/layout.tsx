@@ -1,10 +1,11 @@
 "use client"
 
 import { ProtectedRoute, useAuth } from "@/lib/auth-context"
-import { useRouter } from "next/navigation"
+import { useRouter, usePathname } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { LogOut, Users, BarChart3, FileText } from "lucide-react"
 import Link from "next/link"
+import { cn } from "@/lib/utils"
 
 export default function AdminLayout({
   children,
@@ -13,6 +14,7 @@ export default function AdminLayout({
 }) {
   const { user, logout } = useAuth()
   const router = useRouter()
+  const pathname = usePathname()
 
   const handleLogout = async () => {
     await logout()
@@ -48,19 +50,37 @@ export default function AdminLayout({
           <div className="container mx-auto px-4">
             <div className="flex gap-4">
               <Link href="/admin/dashboard">
-                <Button variant="ghost" className="rounded-none border-b-2 border-transparent hover:border-primary">
+                <Button
+                  variant="ghost"
+                  className={cn(
+                    "rounded-none border-b-2 hover:border-primary",
+                    pathname === "/admin/dashboard" ? "border-primary" : "border-transparent"
+                  )}
+                >
                   <BarChart3 className="h-4 w-4 mr-2" />
                   Dashboard
                 </Button>
               </Link>
               <Link href="/admin/leads">
-                <Button variant="ghost" className="rounded-none border-b-2 border-transparent hover:border-primary">
+                <Button
+                  variant="ghost"
+                  className={cn(
+                    "rounded-none border-b-2 hover:border-primary",
+                    pathname === "/admin/leads" ? "border-primary" : "border-transparent"
+                  )}
+                >
                   <Users className="h-4 w-4 mr-2" />
                   Leads
                 </Button>
               </Link>
               <Link href="/admin/logs">
-                <Button variant="ghost" className="rounded-none border-b-2 border-transparent hover:border-primary">
+                <Button
+                  variant="ghost"
+                  className={cn(
+                    "rounded-none border-b-2 hover:border-primary",
+                    pathname === "/admin/logs" ? "border-primary" : "border-transparent"
+                  )}
+                >
                   <FileText className="h-4 w-4 mr-2" />
                   Logs
                 </Button>
