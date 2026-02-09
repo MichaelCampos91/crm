@@ -69,15 +69,32 @@ export const authApi = {
 
 // Metrics
 export const metricsApi = {
-  leads: (date?: string) => {
-    const query = date ? `?date=${date}` : ''
+  leads: (params?: { date?: string; start_date?: string; end_date?: string; group_by?: 'day' | 'week' | 'month' }) => {
+    const queryParams = new URLSearchParams()
+    if (params?.date) queryParams.append('date', params.date)
+    if (params?.start_date) queryParams.append('start_date', params.start_date)
+    if (params?.end_date) queryParams.append('end_date', params.end_date)
+    if (params?.group_by) queryParams.append('group_by', params.group_by)
+    const query = queryParams.toString()
     return request<{
       total: number
       today: number
       specific_date: number | null
+      period_count: number | null
       by_type: { client_type: string; count: number }[]
+      evolution: { date: string; count: number }[]
       last_7_days: { date: string; count: number }[]
-    }>(`/metrics/leads${query}`)
+      by_day_of_week: Array<{ day_of_week: number; day_name: string; day_name_short: string; count: number }>
+      with_instagram: number
+      with_party_date: number
+      by_theme: { party_theme: string; count: number }[]
+      fill_rates: {
+        cep: number
+        city: number
+        with_cep: number
+        with_city: number
+      }
+    }>(`/metrics/leads${query ? `?${query}` : ''}`)
   },
   
   locations: () =>

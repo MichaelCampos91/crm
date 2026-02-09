@@ -3,7 +3,7 @@
 import { ProtectedRoute, useAuth } from "@/lib/auth-context"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
-import { LogOut, Users, BarChart3 } from "lucide-react"
+import { LogOut, Users, BarChart3, FileText } from "lucide-react"
 import Link from "next/link"
 
 export default function AdminLayout({
@@ -57,6 +57,12 @@ export default function AdminLayout({
                 <Button variant="ghost" className="rounded-none border-b-2 border-transparent hover:border-primary">
                   <Users className="h-4 w-4 mr-2" />
                   Leads
+                </Button>
+              </Link>
+              <Link href="/admin/logs">
+                <Button variant="ghost" className="rounded-none border-b-2 border-transparent hover:border-primary">
+                  <FileText className="h-4 w-4 mr-2" />
+                  Logs
                 </Button>
               </Link>
             </div>
