@@ -314,8 +314,11 @@ export default function DashboardPage() {
                           border: '1px solid hsl(var(--border))',
                           borderRadius: '6px'
                         }}
-                        formatter={(value: number) => [value, 'Leads']}
-                        labelFormatter={(label) => `Dia: ${label}`}
+                        formatter={(value?: number) => [
+                          typeof value === 'number' ? value : 0,
+                          'Leads'
+                        ]}
+                        labelFormatter={(label, payload) => `Dia: ${typeof label === "string" ? label : ""}`}
                       />
                       <Bar 
                         dataKey="count" 
