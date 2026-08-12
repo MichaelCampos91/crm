@@ -388,7 +388,7 @@ ${formData.instagram ? `*Instagram:* @${formData.instagram.replace("@", "")}` : 
                   <div className="py-4 text-center">
                     <h2 className="text-xl font-semibold">Bem vinda a Loja Cenario! 🥰</h2>
                     <p className="text-muted-foreground mt-3">
-                      Para agilizar o seu atendimento, vamos fazer algumas perguntas rápidas, ok?
+                      Antes de seguir com orçamento, vamos fazer algumas perguntas rápidas, ok?
                     </p>
                   </div>
                   <Button

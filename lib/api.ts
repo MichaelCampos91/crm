@@ -144,7 +144,18 @@ export const metricsApi = {
     return request<{
       total: number
       total_cadastros: number
-      by_origem: { origem: string; acessos: number; cadastros: number }[]
+      by_origem_acessos: { origem: string; acessos: number }[]
+      by_origem_cadastros: {
+        origem: string
+        cadastros: number
+        by_type: { client_type: string; count: number }[]
+      }[]
+      by_origem: {
+        origem: string
+        acessos: number
+        cadastros: number
+        by_type: { client_type: string; count: number }[]
+      }[]
       evolution: { date: string; count: number }[]
     }>(`/metrics/acessos${query ? `?${query}` : ''}`)
   },

@@ -14,7 +14,7 @@ import {
   Geography,
   Marker,
 } from "react-simple-maps"
-import { Hand, Minus, Plus, RotateCcw } from "lucide-react"
+import { Hand, MapPin, Minus, Plus, RotateCcw, ZoomIn } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { getStateName, getStateRegion } from "@/lib/brazil-regions"
@@ -25,6 +25,8 @@ const MAX_ZOOM = 6
 const ZOOM_STEP = 1.18
 const MAP_BASE_W = 800
 const MAP_BASE_H = 560
+/** Altura do viewport (+20% vs 480px base anterior) */
+const VIEWPORT_H_LG = 576
 
 const CLIENT_TYPE_LABELS: Record<string, string> = {
   decoradora_profissional: "Decoradora Profissional",
@@ -95,15 +97,38 @@ export function BrazilLeadsMap({
   const [selection, setSelection] = useState<Selection>(null)
   const [tooltip, setTooltip] = useState<string | null>(null)
   const [panMode, setPanMode] = useState(false)
+  const [zoomMode, setZoomMode] = useState(false)
+  const zoomModeRef = useRef(false)
   const [spaceHeld, setSpaceHeld] = useState(false)
   const [isPanning, setIsPanning] = useState(false)
   const panRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+  const [viewportSize, setViewportSize] = useState({ w: 640, h: VIEWPORT_H_LG })
 
   const panActive = panMode || spaceHeld
 
   useEffect(() => {
     zoomRef.current = zoom
   }, [zoom])
+
+  useEffect(() => {
+    zoomModeRef.current = zoomMode
+  }, [zoomMode])
+
+  // Mede viewport para centralizar e dimensionar o mapa a 95% da altura
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+    const measure = () => {
+      setViewportSize({
+        w: el.clientWidth || 640,
+        h: el.clientHeight || VIEWPORT_H_LG,
+      })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   const stateMap = useMemo(() => {
     const m = new Map<string, StateDatum>()
@@ -140,6 +165,16 @@ export function BrazilLeadsMap({
     }
     return m
   }, [cities])
+
+  // Mapa ocupa 95% da altura do viewport (em zoom 1) e cresce com o zoom
+  const baseMapHeight = viewportSize.h * 0.95
+  const baseMapWidth = baseMapHeight * (MAP_BASE_W / MAP_BASE_H)
+  const mapWidth = baseMapWidth * zoom
+  const mapHeight = baseMapHeight * zoom
+
+  // Wrapper no mínimo do tamanho do viewport para permitir centralização
+  const wrapperW = Math.max(viewportSize.w, mapWidth)
+  const wrapperH = Math.max(viewportSize.h, mapHeight)
 
   const applyZoomAtPoint = useCallback((nextZoom: number, clientX: number, clientY: number) => {
     const el = viewportRef.current
@@ -182,18 +217,31 @@ export function BrazilLeadsMap({
     applyZoomAtPoint(next, rect.left + rect.width / 2, rect.top + rect.height / 2)
   }
 
+  const centerViewport = useCallback(() => {
+    const el = viewportRef.current
+    if (!el) return
+    requestAnimationFrame(() => {
+      const maxLeft = Math.max(0, el.scrollWidth - el.clientWidth)
+      const maxTop = Math.max(0, el.scrollHeight - el.clientHeight)
+      el.scrollLeft = maxLeft / 2
+      el.scrollTop = maxTop / 2
+    })
+  }, [])
+
   const resetView = () => {
     zoomRef.current = 1
     setZoom(1)
     setSelection(null)
-    const el = viewportRef.current
-    if (el) {
-      el.scrollLeft = 0
-      el.scrollTop = 0
-    }
+    setZoomMode(false)
+    setPanMode(false)
+    requestAnimationFrame(() => centerViewport())
   }
 
-  // Space = temporary pan mode
+  // Centraliza ao montar e quando o tamanho do viewport / zoom=1 muda
+  useEffect(() => {
+    if (zoom === 1) centerViewport()
+  }, [zoom, viewportSize.w, viewportSize.h, mapWidth, mapHeight, centerViewport])
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== "Space" || e.repeat) return
@@ -219,11 +267,12 @@ export function BrazilLeadsMap({
     }
   }, [])
 
-  // Wheel zoom com listener não-passive (permite preventDefault)
+  // Wheel zoom só com "Ampliar" ativo
   useEffect(() => {
     const el = viewportRef.current
     if (!el) return
     const onWheelNative = (e: WheelEvent) => {
+      if (!zoomModeRef.current) return
       e.preventDefault()
       const direction = e.deltaY > 0 ? 1 / ZOOM_STEP : ZOOM_STEP
       applyZoomAtPoint(zoomRef.current * direction, e.clientX, e.clientY)
@@ -277,6 +326,22 @@ export function BrazilLeadsMap({
     setSelection({ kind: "city", name: city.name, state: city.state })
   }
 
+  const togglePanMode = () => {
+    setPanMode((v) => {
+      const next = !v
+      if (next) setZoomMode(false)
+      return next
+    })
+  }
+
+  const toggleZoomMode = () => {
+    setZoomMode((v) => {
+      const next = !v
+      if (next) setPanMode(false)
+      return next
+    })
+  }
+
   const selectedState =
     selection?.kind === "state" ? stateMap.get(selection.uf) : undefined
   const selectedCity =
@@ -288,18 +353,17 @@ export function BrazilLeadsMap({
         )
       : undefined
 
-  const mapWidth = MAP_BASE_W * zoom
-  const mapHeight = MAP_BASE_H * zoom
-
   const cursorClass = panActive
     ? isPanning
       ? "cursor-grabbing"
       : "cursor-grab"
-    : "cursor-default"
+    : zoomMode
+      ? "cursor-zoom-in"
+      : "cursor-default"
 
   return (
     <div className="w-full">
-      <div className="flex flex-col lg:flex-row gap-3 lg:gap-4 min-h-[420px]">
+      <div className="flex flex-col lg:flex-row gap-3 lg:gap-4">
         {/* Mapa — 3/4 */}
         <div className="w-full lg:w-3/4 min-w-0 flex flex-col gap-2">
           <div className="flex items-center gap-1 flex-wrap">
@@ -310,10 +374,22 @@ export function BrazilLeadsMap({
               className="h-8 gap-1.5"
               aria-pressed={panMode}
               title="Mover mapa (ou segure Espaço)"
-              onClick={() => setPanMode((v) => !v)}
+              onClick={togglePanMode}
             >
               <Hand className="h-4 w-4" />
               Mover
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={zoomMode ? "default" : "outline"}
+              className="h-8 gap-1.5"
+              aria-pressed={zoomMode}
+              title="Ativar zoom com scroll do mouse"
+              onClick={toggleZoomMode}
+            >
+              <ZoomIn className="h-4 w-4" />
+              Ampliar
             </Button>
             <Button
               type="button"
@@ -356,12 +432,18 @@ export function BrazilLeadsMap({
                 Espaço · mover
               </span>
             )}
+            {zoomMode && (
+              <span className="text-[10px] uppercase tracking-wide text-blue-700 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5">
+                Scroll · zoom
+              </span>
+            )}
           </div>
 
           <div
             ref={viewportRef}
             className={cn(
-              "relative h-[380px] sm:h-[440px] lg:h-[480px] rounded-md border bg-slate-50 overflow-auto overscroll-contain",
+              "relative rounded-md border bg-slate-50 overflow-auto overscroll-contain",
+              "h-[456px] sm:h-[528px] lg:h-[576px]",
               cursorClass,
               panActive && "select-none"
             )}
@@ -372,106 +454,112 @@ export function BrazilLeadsMap({
           >
             <div
               style={{
-                width: mapWidth,
-                height: mapHeight,
-                position: "relative",
+                width: wrapperW,
+                height: wrapperH,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
               }}
             >
-              <ComposableMap
-                projection="geoMercator"
-                projectionConfig={{ scale: 700, center: [-52, -15] }}
-                width={MAP_BASE_W}
-                height={MAP_BASE_H}
-                style={{
-                  width: mapWidth,
-                  height: mapHeight,
-                  display: "block",
-                  pointerEvents: panActive ? "none" : "auto",
-                }}
-              >
-                <Geographies geography={GEO_URL}>
-                  {({ geographies }) =>
-                    geographies.map((geo) => {
-                      const sigla = String(geo.properties.sigla || "").toUpperCase()
-                      const datum = stateMap.get(sigla)
-                      const count = datum?.count || 0
-                      const isSelected =
-                        selection?.kind === "state" && selection.uf === sigla
-                      return (
-                        <Geography
-                          key={geo.rsmKey}
-                          geography={geo}
+              <div style={{ width: mapWidth, height: mapHeight, position: "relative" }}>
+                <ComposableMap
+                  projection="geoMercator"
+                  projectionConfig={{ scale: 700, center: [-52, -15] }}
+                  width={MAP_BASE_W}
+                  height={MAP_BASE_H}
+                  style={{
+                    width: mapWidth,
+                    height: mapHeight,
+                    display: "block",
+                    pointerEvents: panActive ? "none" : "auto",
+                  }}
+                >
+                  <Geographies geography={GEO_URL}>
+                    {({ geographies }) =>
+                      geographies.map((geo) => {
+                        const sigla = String(geo.properties.sigla || "").toUpperCase()
+                        const datum = stateMap.get(sigla)
+                        const count = datum?.count || 0
+                        const isSelected =
+                          selection?.kind === "state" && selection.uf === sigla
+                        return (
+                          <Geography
+                            key={geo.rsmKey}
+                            geography={geo}
+                            fill={
+                              isSelected
+                                ? "#2563eb"
+                                : colorScale(count, maxState)
+                            }
+                            stroke={isSelected ? "#1e3a8a" : "#ffffff"}
+                            strokeWidth={isSelected ? 1.2 : 0.6}
+                            style={{
+                              default: {
+                                outline: "none",
+                                cursor: panActive ? "inherit" : "pointer",
+                              },
+                              hover: {
+                                outline: "none",
+                                fill: isSelected ? "#2563eb" : "#60a5fa",
+                                cursor: panActive ? "inherit" : "pointer",
+                              },
+                              pressed: { outline: "none" },
+                            }}
+                            onMouseEnter={() => {
+                              if (!panActive) {
+                                setTooltip(
+                                  `${getStateName(sigla)} (${sigla}): ${count} lead${count === 1 ? "" : "s"}`
+                                )
+                              }
+                            }}
+                            onMouseLeave={() => setTooltip(null)}
+                            onClick={() => selectState(sigla)}
+                          />
+                        )
+                      })
+                    }
+                  </Geographies>
+
+                  {bubbledCities.map((city) => {
+                    const baseR = 4 + (city.count / maxCity) * 18
+                    const r = Math.max(2.5, baseR / zoom)
+                    const isSelected =
+                      selection?.kind === "city" &&
+                      selection.name === city.name &&
+                      selection.state === city.state
+                    return (
+                      <Marker
+                        key={`${city.name}-${city.state}`}
+                        coordinates={[city.lng as number, city.lat as number]}
+                      >
+                        <circle
+                          r={r}
                           fill={
                             isSelected
-                              ? "#2563eb"
-                              : colorScale(count, maxState)
+                              ? "rgba(217, 119, 6, 0.85)"
+                              : "rgba(245, 158, 11, 0.55)"
                           }
-                          stroke={isSelected ? "#1e3a8a" : "#ffffff"}
-                          strokeWidth={isSelected ? 1.2 : 0.6}
-                          style={{
-                            default: { outline: "none", cursor: panActive ? "inherit" : "pointer" },
-                            hover: {
-                              outline: "none",
-                              fill: isSelected ? "#2563eb" : "#60a5fa",
-                              cursor: panActive ? "inherit" : "pointer",
-                            },
-                            pressed: { outline: "none" },
-                          }}
+                          stroke={isSelected ? "#78350f" : "#b45309"}
+                          strokeWidth={isSelected ? 1.5 / zoom : 1 / zoom}
+                          style={{ cursor: panActive ? "inherit" : "pointer" }}
                           onMouseEnter={() => {
                             if (!panActive) {
                               setTooltip(
-                                `${getStateName(sigla)} (${sigla}): ${count} lead${count === 1 ? "" : "s"}`
+                                `${city.name}/${city.state}: ${city.count} lead${city.count === 1 ? "" : "s"}`
                               )
                             }
                           }}
                           onMouseLeave={() => setTooltip(null)}
-                          onClick={() => selectState(sigla)}
+                          onClick={(ev) => {
+                            ev.stopPropagation()
+                            selectCity(city)
+                          }}
                         />
-                      )
-                    })
-                  }
-                </Geographies>
-
-                {bubbledCities.map((city) => {
-                  const baseR = 4 + (city.count / maxCity) * 18
-                  // Encolhe no espaço do SVG conforme o mapa cresce (tamanho visual estável)
-                  const r = Math.max(2.5, baseR / zoom)
-                  const isSelected =
-                    selection?.kind === "city" &&
-                    selection.name === city.name &&
-                    selection.state === city.state
-                  return (
-                    <Marker
-                      key={`${city.name}-${city.state}`}
-                      coordinates={[city.lng as number, city.lat as number]}
-                    >
-                      <circle
-                        r={r}
-                        fill={
-                          isSelected
-                            ? "rgba(217, 119, 6, 0.85)"
-                            : "rgba(245, 158, 11, 0.55)"
-                        }
-                        stroke={isSelected ? "#78350f" : "#b45309"}
-                        strokeWidth={isSelected ? 1.5 / zoom : 1 / zoom}
-                        style={{ cursor: panActive ? "inherit" : "pointer" }}
-                        onMouseEnter={() => {
-                          if (!panActive) {
-                            setTooltip(
-                              `${city.name}/${city.state}: ${city.count} lead${city.count === 1 ? "" : "s"}`
-                            )
-                          }
-                        }}
-                        onMouseLeave={() => setTooltip(null)}
-                        onClick={(ev) => {
-                          ev.stopPropagation()
-                          selectCity(city)
-                        }}
-                      />
-                    </Marker>
-                  )
-                })}
-              </ComposableMap>
+                      </Marker>
+                    )
+                  })}
+                </ComposableMap>
+              </div>
             </div>
 
             {tooltip && !panActive && (
@@ -483,17 +571,29 @@ export function BrazilLeadsMap({
             )}
           </div>
 
-          <div className="flex items-center justify-between text-xs text-muted-foreground px-0.5">
+          <div className="flex items-center justify-between text-xs text-muted-foreground px-0.5 gap-2 flex-wrap">
             <span>Cores = leads por estado · Bolhas = cidades</span>
-            <span>Scroll para zoom · Espaço ou Mover para arrastar</span>
+            <span>
+              {zoomMode
+                ? "Scroll ativo para zoom"
+                : "Ative Ampliar para zoom com scroll"}{" "}
+              · Espaço ou Mover para arrastar
+            </span>
           </div>
         </div>
 
-        {/* Detalhes — 1/4 (fix no desktop; não rola com o viewport do mapa) */}
+        {/* Detalhes — 1/4 */}
         <aside className="w-full lg:w-1/4 shrink-0">
-          <div className="rounded-md border bg-white p-3 h-auto lg:h-[calc(480px+2.5rem)] lg:sticky lg:top-0 flex flex-col">
+          <div
+            className="rounded-md border bg-white p-4 h-auto lg:sticky lg:top-0 flex flex-col min-h-[456px] lg:min-h-[616px]"
+          >
             {!selection && (
-              <div className="flex-1 flex items-center justify-center text-center px-2">
+              <div className="flex-1 flex flex-col items-center justify-center text-center px-3 gap-3">
+                <MapPin
+                  className="h-16 w-16 text-slate-300"
+                  strokeWidth={1.25}
+                  aria-hidden
+                />
                 <p className="text-sm text-muted-foreground leading-relaxed">
                   Clique em um estado ou cidade para ver detalhes.
                 </p>
@@ -503,10 +603,10 @@ export function BrazilLeadsMap({
             {selection?.kind === "state" && (
               <div className="flex flex-col gap-3 min-h-0 h-full">
                 <div>
-                  <h3 className="font-semibold text-sm leading-tight">
+                  <h3 className="font-bold text-xl leading-tight tracking-tight">
                     {getStateName(selection.uf)}
                   </h3>
-                  <p className="text-xs text-muted-foreground mt-0.5">
+                  <p className="text-sm text-muted-foreground mt-1 font-medium">
                     {selection.uf} · Região {getStateRegion(selection.uf)}
                   </p>
                 </div>
@@ -531,7 +631,7 @@ export function BrazilLeadsMap({
                   <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-1.5">
                     Por cidade
                   </p>
-                  <div className="border rounded-md overflow-y-auto max-h-[180px] lg:max-h-none lg:flex-1">
+                  <div className="border rounded-md overflow-y-auto max-h-[200px] lg:max-h-none lg:flex-1">
                     {(citiesByState.get(selection.uf) || []).length === 0 ? (
                       <p className="text-xs text-muted-foreground p-2">
                         Nenhuma cidade com leads neste estado.
@@ -571,11 +671,12 @@ export function BrazilLeadsMap({
                   >
                     ← Voltar ao estado
                   </button>
-                  <h3 className="font-semibold text-sm leading-tight">
+                  <h3 className="font-bold text-xl leading-tight tracking-tight">
                     {selectedCity.name}
                   </h3>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {selectedCity.state} · {getStateName(selectedCity.state)}
+                  <p className="text-sm text-muted-foreground mt-1 font-medium">
+                    {selectedCity.state} · {getStateName(selectedCity.state)} · Região{" "}
+                    {getStateRegion(selectedCity.state)}
                   </p>
                 </div>
 

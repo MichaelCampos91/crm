@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   CalendarIcon, Users, MapPin, Activity, AlertCircle, CheckCircle2, Loader2,
   BarChart3, Calculator, Instagram, Calendar, TrendingUp, Percent, MousePointerClick, DollarSign,
+  UserPlus, CalendarDays,
 } from "lucide-react"
 import { metricsApi, systemApi } from "@/lib/api"
 import { format, parseISO } from "date-fns"
@@ -358,111 +359,168 @@ export default function DashboardPage() {
               </CardContent>
             </Card>
 
-            {/* Acessos + cadastros do quiz por origem */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <MousePointerClick className="h-5 w-5" />
-                  Acessos do Quiz
-                </CardTitle>
-                <CardDescription>
-                  {(acessos?.total ?? 0)} acessos · {(acessos?.total_cadastros ?? 0)} cadastros concluídos
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {acessos?.by_origem?.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={320}>
-                    <BarChart
-                      data={acessos.by_origem.slice(0, 12)}
-                      layout="vertical"
-                      margin={{ left: 10, right: 16, top: 4, bottom: 4 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                      <XAxis type="number" className="text-xs" allowDecimals={false} />
-                      <YAxis
-                        type="category"
-                        dataKey="origem"
-                        width={120}
-                        className="text-xs"
-                        tick={{ fontSize: 10 }}
-                      />
-                      <Tooltip
-                        cursor={{ fill: "rgba(148, 163, 184, 0.12)" }}
-                        content={({ active, payload }) => {
-                          if (!active || !payload?.length) return null
-                          const item = payload[0]
-                          const origem = String(item?.payload?.origem ?? "")
-                          const dataKey = String(item?.dataKey ?? "")
-                          const value = typeof item?.value === "number" ? item.value : 0
-                          const isAcessos = dataKey === "acessos"
-                          return (
-                            <div className="rounded-md border bg-background px-3 py-2 text-xs shadow-sm space-y-0.5">
-                              <p>
-                                <span className="text-muted-foreground">Origem: </span>
-                                <span className="font-medium">{origem}</span>
-                              </p>
-                              <p>
-                                <span className="text-muted-foreground">
-                                  {isAcessos ? "Acessos: " : "Cadastros: "}
-                                </span>
-                                <span className="font-semibold tabular-nums">{value}</span>
-                              </p>
-                            </div>
-                          )
-                        }}
-                      />
-                      <Legend
-                        wrapperStyle={{ fontSize: "11px" }}
-                        formatter={(value) =>
-                          value === "acessos" ? "Acessos" : "Cadastros concluídos"
-                        }
-                      />
-                      <Bar
-                        dataKey="acessos"
-                        name="acessos"
-                        fill="#8b5cf6"
-                        radius={[0, 4, 4, 0]}
-                        barSize={10}
-                      />
-                      <Bar
-                        dataKey="cadastros"
-                        name="cadastros"
-                        fill="#10b981"
-                        radius={[0, 4, 4, 0]}
-                        barSize={10}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <p className="text-sm text-muted-foreground py-8 text-center">
-                    Nenhum acesso ou cadastro no período.
-                  </p>
-                )}
-              </CardContent>
-            </Card>
+            {/* Acessos / Cadastros / Dia da semana — 3 colunas no desktop */}
+            <div className="lg:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <MousePointerClick className="h-5 w-5 text-violet-600" />
+                    Acessos por Origem
+                  </CardTitle>
+                  <CardDescription>
+                    {(acessos?.total ?? 0)} acessos no período (1 por sessão)
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {(acessos?.by_origem_acessos?.length ?? 0) > 0 ? (
+                    <ResponsiveContainer width="100%" height={280}>
+                      <BarChart
+                        data={acessos.by_origem_acessos.slice(0, 10)}
+                        layout="vertical"
+                        margin={{ left: 4, right: 12, top: 4, bottom: 4 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+                        <XAxis type="number" className="text-xs" allowDecimals={false} />
+                        <YAxis
+                          type="category"
+                          dataKey="origem"
+                          width={100}
+                          className="text-xs"
+                          tick={{ fontSize: 10 }}
+                        />
+                        <Tooltip
+                          cursor={{ fill: "rgba(148, 163, 184, 0.12)" }}
+                          content={({ active, payload }) => {
+                            if (!active || !payload?.length) return null
+                            const item = payload[0]
+                            const origem = String(item?.payload?.origem ?? "")
+                            const value = typeof item?.value === "number" ? item.value : 0
+                            return (
+                              <div className="rounded-md border bg-background px-3 py-2 text-xs shadow-sm space-y-0.5">
+                                <p>
+                                  <span className="text-muted-foreground">Origem: </span>
+                                  <span className="font-medium">{origem}</span>
+                                </p>
+                                <p>
+                                  <span className="text-muted-foreground">Acessos: </span>
+                                  <span className="font-semibold tabular-nums">{value}</span>
+                                </p>
+                              </div>
+                            )
+                          }}
+                        />
+                        <Bar dataKey="acessos" fill="#8b5cf6" radius={[0, 4, 4, 0]} barSize={12} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <p className="text-sm text-muted-foreground py-8 text-center">
+                      Nenhum acesso no período.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
 
-            {/* Dia da semana */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Por Dia da Semana</CardTitle>
-                <CardDescription>Leads cadastrados</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {metrics?.by_day_of_week?.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={300}>
-                    <BarChart data={metrics.by_day_of_week}>
-                      <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                      <XAxis dataKey="day_name_short" className="text-xs" />
-                      <YAxis className="text-xs" />
-                      <Tooltip />
-                      <Bar dataKey="count" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <p className="text-sm text-muted-foreground py-8 text-center">Nenhum dado disponível.</p>
-                )}
-              </CardContent>
-            </Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <UserPlus className="h-5 w-5 text-emerald-600" />
+                    Cadastros por Origem
+                  </CardTitle>
+                  <CardDescription>
+                    {(acessos?.total_cadastros ?? 0)} cadastros concluídos (first-touch)
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {(acessos?.by_origem_cadastros?.length ?? 0) > 0 ? (
+                    <ResponsiveContainer width="100%" height={280}>
+                      <BarChart
+                        data={acessos.by_origem_cadastros.slice(0, 10)}
+                        layout="vertical"
+                        margin={{ left: 4, right: 12, top: 4, bottom: 4 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+                        <XAxis type="number" className="text-xs" allowDecimals={false} />
+                        <YAxis
+                          type="category"
+                          dataKey="origem"
+                          width={100}
+                          className="text-xs"
+                          tick={{ fontSize: 10 }}
+                        />
+                        <Tooltip
+                          cursor={{ fill: "rgba(148, 163, 184, 0.12)" }}
+                          content={({ active, payload }) => {
+                            if (!active || !payload?.length) return null
+                            const item = payload[0]
+                            const origem = String(item?.payload?.origem ?? "")
+                            const value = typeof item?.value === "number" ? item.value : 0
+                            const byType: Array<{ client_type: string; count: number }> =
+                              item?.payload?.by_type || []
+                            return (
+                              <div className="rounded-md border bg-background px-3 py-2 text-xs shadow-sm space-y-1.5 min-w-[180px]">
+                                <p>
+                                  <span className="text-muted-foreground">Origem: </span>
+                                  <span className="font-medium">{origem}</span>
+                                </p>
+                                <p>
+                                  <span className="text-muted-foreground">Cadastros: </span>
+                                  <span className="font-semibold tabular-nums">{value}</span>
+                                </p>
+                                {byType.length > 0 && (
+                                  <div className="pt-1 border-t space-y-1">
+                                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">
+                                      Por tipo
+                                    </p>
+                                    {byType.map((t) => (
+                                      <p key={t.client_type} className="flex justify-between gap-3">
+                                        <span className="text-muted-foreground">
+                                          {CLIENT_TYPE_LABELS[t.client_type] || t.client_type}
+                                        </span>
+                                        <span className="font-semibold tabular-nums">{t.count}</span>
+                                      </p>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          }}
+                        />
+                        <Bar dataKey="cadastros" fill="#10b981" radius={[0, 4, 4, 0]} barSize={12} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <p className="text-sm text-muted-foreground py-8 text-center">
+                      Nenhum cadastro no período.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <CalendarDays className="h-5 w-5 text-blue-600" />
+                    Por Dia da Semana
+                  </CardTitle>
+                  <CardDescription>Leads cadastrados</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {metrics?.by_day_of_week?.length > 0 ? (
+                    <ResponsiveContainer width="100%" height={280}>
+                      <BarChart data={metrics.by_day_of_week}>
+                        <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+                        <XAxis dataKey="day_name_short" className="text-xs" />
+                        <YAxis className="text-xs" />
+                        <Tooltip />
+                        <Bar dataKey="count" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <p className="text-sm text-muted-foreground py-8 text-center">Nenhum dado disponível.</p>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
 
             {/* Mapa */}
             <Card className="lg:col-span-2">
