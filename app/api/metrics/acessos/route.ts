@@ -4,6 +4,8 @@ import { query } from '@/lib/database'
 import { requireAuth, authErrorResponse } from '@/lib/auth'
 import { saveLog } from '@/lib/logger'
 
+
+export const dynamic = 'force-dynamic'
 type TypeCount = { client_type: string; count: number }
 
 export async function GET(request: NextRequest) {

@@ -5,6 +5,8 @@ import { requireAuth, authErrorResponse } from '@/lib/auth'
 import { saveLog } from '@/lib/logger'
 import { getCityCoords } from '@/lib/city-coords'
 
+
+export const dynamic = 'force-dynamic'
 type TypeCount = { client_type: string; count: number }
 
 export async function GET(request: NextRequest) {

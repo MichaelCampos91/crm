@@ -1,42 +1,48 @@
 import { Pool } from 'pg'
 
-// Configuração do pool usando variáveis de ambiente
-const pool = new Pool({
-  host: process.env.DB_HOST,
-  port: parseInt(process.env.DB_PORT || '5432'),
-  database: process.env.DB_NAME,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  // SSL é necessário para conexões remotas (Cloud SQL, AWS RDS, etc.)
-  // Se DB_SSL não estiver definido, tenta detectar automaticamente (se não for localhost)
-  ssl: process.env.DB_SSL === 'true' || 
-       (process.env.DB_SSL !== 'false' && process.env.DB_HOST !== 'localhost' && process.env.DB_HOST !== '127.0.0.1')
-    ? { rejectUnauthorized: false } 
-    : false,
-  connectionTimeoutMillis: 30000,
-  idleTimeoutMillis: 30000,
-  max: 10,
-})
+let pool: Pool | null = null
 
-// Log de eventos do pool
-pool.on('connect', () => {
-  console.log('✅ Conectado ao PostgreSQL')
-})
+function getPool(): Pool {
+  if (pool) return pool
 
-pool.on('error', (err) => {
-  console.error('❌ Erro inesperado no pool do PostgreSQL:', err)
-})
+  if (!process.env.DB_HOST || !process.env.DB_NAME || !process.env.DB_USER || !process.env.DB_PASSWORD) {
+    throw new Error(
+      'Variáveis de ambiente do banco não definidas (DB_HOST, DB_NAME, DB_USER, DB_PASSWORD)'
+    )
+  }
 
-// Verificar se as variáveis de ambiente estão definidas
-if (!process.env.DB_HOST || !process.env.DB_NAME || !process.env.DB_USER || !process.env.DB_PASSWORD) {
-  console.error('❌ Variáveis de ambiente do banco de dados não estão definidas!')
-  console.error('Certifique-se de que DB_HOST, DB_NAME, DB_USER e DB_PASSWORD estão no arquivo .env.local')
+  const host = process.env.DB_HOST
+  pool = new Pool({
+    host,
+    port: parseInt(process.env.DB_PORT || '5432'),
+    database: process.env.DB_NAME,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    ssl:
+      process.env.DB_SSL === 'true' ||
+      (process.env.DB_SSL !== 'false' && host !== 'localhost' && host !== '127.0.0.1')
+        ? { rejectUnauthorized: false }
+        : false,
+    connectionTimeoutMillis: 30000,
+    idleTimeoutMillis: 30000,
+    max: 10,
+  })
+
+  pool.on('connect', () => {
+    console.log('✅ Conectado ao PostgreSQL')
+  })
+
+  pool.on('error', (err) => {
+    console.error('❌ Erro inesperado no pool do PostgreSQL:', err)
+  })
+
+  return pool
 }
 
 export async function query(text: string, params?: any[]) {
   const start = Date.now()
   try {
-    const res = await pool.query(text, params)
+    const res = await getPool().query(text, params)
     const duration = Date.now() - start
     if (process.env.NODE_ENV === 'development') {
       console.log('Executada query', { text, duration, rows: res.rowCount })
@@ -49,10 +55,9 @@ export async function query(text: string, params?: any[]) {
 }
 
 export function getDatabase() {
-  return pool
+  return getPool()
 }
 
-// Função para testar conexão
 export async function testConnection(): Promise<boolean> {
   try {
     const result = await query('SELECT NOW()')

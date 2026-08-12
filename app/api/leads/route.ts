@@ -5,6 +5,8 @@ import { requireAuth, authErrorResponse } from '@/lib/auth'
 import { saveLog } from '@/lib/logger'
 import { sanitizeOrigem } from '@/lib/origem'
 
+
+export const dynamic = 'force-dynamic'
 // Cria ou atualiza lead (público)
 export async function POST(request: NextRequest) {
   try {

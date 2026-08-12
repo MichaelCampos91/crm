@@ -5,6 +5,8 @@ import { requireAuth, authErrorResponse } from '@/lib/auth'
 import { saveLog } from '@/lib/logger'
 import { normalizeThemes } from '@/lib/normalize-theme'
 
+
+export const dynamic = 'force-dynamic'
 export async function GET(request: NextRequest) {
   try {
     const cookieStore = cookies()
