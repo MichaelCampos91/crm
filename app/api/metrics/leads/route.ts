@@ -3,6 +3,7 @@ import { cookies } from 'next/headers'
 import { query } from '@/lib/database'
 import { requireAuth, authErrorResponse } from '@/lib/auth'
 import { saveLog } from '@/lib/logger'
+import { normalizeThemes } from '@/lib/normalize-theme'
 
 export async function GET(request: NextRequest) {
   try {
@@ -144,7 +145,12 @@ export async function GET(request: NextRequest) {
     // Criar array completo com todos os dias (segunda a domingo) inicializado com 0
     // PostgreSQL DOW: 0=domingo, 1=segunda, ..., 6=sábado
     // Converter para: 0=segunda, 1=terça, ..., 6=domingo
-    const by_day_of_week = []
+    const by_day_of_week: Array<{
+      day_of_week: number
+      day_name: string
+      day_name_short: string
+      count: number
+    }> = []
     for (let pgDow = 0; pgDow <= 6; pgDow++) {
       const convertedDow = (pgDow + 6) % 7 // Converter para segunda=0, domingo=6
       by_day_of_week.push({
@@ -185,78 +191,30 @@ export async function GET(request: NextRequest) {
       byThemeQuery,
       periodParams.length > 0 ? periodParams : []
     )
-    
-    // Função de normalização de temas
-    function normalizeThemes(themes: Array<{ party_theme: string, count: number }>): Array<{ party_theme: string, count: number }> {
-      if (themes.length === 0) return []
-      
-      // 1. Normalizar (lowercase, trim) e criar mapa de originais
-      const normalized = themes.map(t => ({
-        normalized: t.party_theme.toLowerCase().trim(),
-        original: t.party_theme,
-        count: t.count
-      }))
-      
-      // 2. Ordenar por tamanho (mais curtos primeiro) para agrupar corretamente
-      normalized.sort((a, b) => a.normalized.length - b.normalized.length)
-      
-      // 3. Agrupar temas similares
-      const grouped = new Map<string, { count: number, original: string }>()
-      
-      for (const theme of normalized) {
-        let merged = false
-        
-        // Procurar por temas que contenham ou sejam contidos no tema atual
-        for (const [key, value] of grouped.entries()) {
-          // Se um contém o outro (e não são idênticos)
-          if (key !== theme.normalized && 
-              (theme.normalized.includes(key) || key.includes(theme.normalized))) {
-            // Usar o termo mais curto como chave
-            const shorter = theme.normalized.length < key.length ? theme.normalized : key
-            const longer = theme.normalized.length >= key.length ? theme.normalized : key
-            
-            if (shorter !== key) {
-              // Mover dados da chave antiga para a nova mais curta
-              const oldData = grouped.get(key)!
-              grouped.delete(key)
-              grouped.set(shorter, {
-                count: oldData.count + theme.count,
-                original: shorter === theme.normalized ? theme.original : oldData.original
-              })
-            } else {
-              // Atualizar contagem da chave existente
-              grouped.set(key, {
-                count: value.count + theme.count,
-                original: value.original
-              })
-            }
-            merged = true
-            break
-          }
-        }
-        
-        if (!merged) {
-          grouped.set(theme.normalized, {
-            count: theme.count,
-            original: theme.original
-          })
-        }
-      }
-      
-      // 4. Converter para array e ordenar por contagem
-      return Array.from(grouped.values())
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 10) // Limitar a top 10 após normalização
-        .map(item => ({
-          party_theme: item.original,
-          count: item.count
-        }))
-    }
-    
+
     const by_theme = normalizeThemes(byThemeResult.rows.map((row: any) => ({
       party_theme: row.party_theme,
       count: parseInt(row.count)
     })))
+
+    // Leads por origem (first-touch apenas — não usa histórico)
+    const byOrigemQuery = periodParams.length > 0
+      ? `SELECT COALESCE(origem_primeira, 'sem_origem') as origem, COUNT(*) as count
+         FROM leads WHERE ${periodWhere}
+         GROUP BY COALESCE(origem_primeira, 'sem_origem')
+         ORDER BY count DESC LIMIT 30`
+      : `SELECT COALESCE(origem_primeira, 'sem_origem') as origem, COUNT(*) as count
+         FROM leads
+         GROUP BY COALESCE(origem_primeira, 'sem_origem')
+         ORDER BY count DESC LIMIT 30`
+    const byOrigemResult = await query(
+      byOrigemQuery,
+      periodParams.length > 0 ? periodParams : []
+    )
+    const by_origem = byOrigemResult.rows.map((row: any) => ({
+      origem: row.origem,
+      count: parseInt(row.count),
+    }))
 
     // Taxa de preenchimento
     const totalInPeriod = periodParams.length > 0 ? period_count : total
@@ -292,6 +250,7 @@ export async function GET(request: NextRequest) {
       with_instagram,
       with_party_date,
       by_theme,
+      by_origem,
       fill_rates: {
         cep: cep_fill_rate,
         city: city_fill_rate,

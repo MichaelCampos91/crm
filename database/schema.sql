@@ -33,8 +33,28 @@ CREATE TABLE IF NOT EXISTS leads (
     state VARCHAR(2),
     party_theme VARCHAR(255),
     party_date DATE,
+    origem_primeira VARCHAR(120),
+    origem_atual VARCHAR(120),
+    origem_touches INTEGER NOT NULL DEFAULT 1,
+    email VARCHAR(255),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Histórico de origem (auditoria; não alimenta relatórios agregados)
+CREATE TABLE IF NOT EXISTS lead_origem_history (
+    id BIGSERIAL PRIMARY KEY,
+    lead_id BIGINT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    origem VARCHAR(120),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Acessos do quiz (1 linha por session_key)
+CREATE TABLE IF NOT EXISTS quiz_accesses (
+    id BIGSERIAL PRIMARY KEY,
+    session_key VARCHAR(64) NOT NULL UNIQUE,
+    origem VARCHAR(120) NOT NULL DEFAULT 'sem_origem',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- ============================================
@@ -66,6 +86,12 @@ CREATE INDEX IF NOT EXISTS idx_leads_phone ON leads(phone);
 CREATE INDEX IF NOT EXISTS idx_leads_created_at ON leads(created_at);
 CREATE INDEX IF NOT EXISTS idx_leads_city ON leads(city);
 CREATE INDEX IF NOT EXISTS idx_leads_state ON leads(state);
+CREATE INDEX IF NOT EXISTS idx_leads_origem_primeira ON leads(origem_primeira);
+CREATE INDEX IF NOT EXISTS idx_leads_origem_atual ON leads(origem_atual);
+CREATE INDEX IF NOT EXISTS idx_leads_email ON leads(email);
+CREATE INDEX IF NOT EXISTS idx_lead_origem_history_lead_id ON lead_origem_history(lead_id);
+CREATE INDEX IF NOT EXISTS idx_quiz_accesses_origem ON quiz_accesses(origem);
+CREATE INDEX IF NOT EXISTS idx_quiz_accesses_created_at ON quiz_accesses(created_at);
 CREATE INDEX IF NOT EXISTS idx_system_logs_created_at ON system_logs(created_at);
 CREATE INDEX IF NOT EXISTS idx_system_logs_level ON system_logs(level);
 

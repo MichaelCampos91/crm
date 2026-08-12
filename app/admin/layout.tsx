@@ -3,7 +3,7 @@
 import { ProtectedRoute, useAuth } from "@/lib/auth-context"
 import { useRouter, usePathname } from "next/navigation"
 import { Button } from "@/components/ui/button"
-import { LogOut, Users, BarChart3, FileText } from "lucide-react"
+import { LogOut, Users, BarChart3, FileText, ShoppingCart } from "lucide-react"
 import Link from "next/link"
 import { cn } from "@/lib/utils"
 
@@ -71,6 +71,18 @@ export default function AdminLayout({
                 >
                   <Users className="h-4 w-4 mr-2" />
                   Leads
+                </Button>
+              </Link>
+              <Link href="/admin/conversao">
+                <Button
+                  variant="ghost"
+                  className={cn(
+                    "rounded-none border-b-2 hover:border-primary",
+                    pathname === "/admin/conversao" ? "border-primary" : "border-transparent"
+                  )}
+                >
+                  <ShoppingCart className="h-4 w-4 mr-2" />
+                  Conversão
                 </Button>
               </Link>
               <Link href="/admin/logs">

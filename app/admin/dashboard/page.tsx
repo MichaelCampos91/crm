@@ -7,12 +7,24 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Input } from "@/components/ui/input"
-import { CalendarIcon, Users, MapPin, Activity, AlertCircle, CheckCircle2, Loader2, BarChart3, Calculator, Instagram, Calendar, TrendingUp, Percent } from "lucide-react"
+import {
+  CalendarIcon, Users, MapPin, Activity, AlertCircle, CheckCircle2, Loader2,
+  BarChart3, Calculator, Instagram, Calendar, TrendingUp, Percent, MousePointerClick, DollarSign,
+} from "lucide-react"
 import { metricsApi, systemApi } from "@/lib/api"
-import { format, parseISO, startOfMonth, startOfYear, subMonths, endOfMonth } from "date-fns"
+import { format, parseISO } from "date-fns"
 import { ptBR } from "date-fns/locale"
-import { LineChart, Line, AreaChart, Area, PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts"
+import {
+  LineChart, Line, PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis,
+  CartesianGrid, Tooltip, Legend, ResponsiveContainer,
+} from "recharts"
+import { BrazilLeadsMap } from "@/components/dashboard/BrazilLeadsMap"
+import {
+  PeriodFilterType,
+  PERIOD_FILTER_OPTIONS,
+  getDatesFromPeriodFilter,
+  getPeriodFilterLabel,
+} from "@/lib/date-filters"
 
 const CLIENT_TYPE_LABELS: Record<string, string> = {
   decoradora_profissional: "Decoradora Profissional",
@@ -26,111 +38,38 @@ const CLIENT_TYPE_COLORS: Record<string, string> = {
   propria_decoracao: "#f59e0b",
 }
 
-type FilterType = 'period' | 'this_year' | 'this_month' | 'last_month' | 'last_n'
+const ORIGEM_COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#84cc16", "#f97316", "#64748b"]
 
-// Função para calcular datas baseadas no filtro
-function getDatesFromFilter(filterType: FilterType, lastN?: number, unit?: 'days' | 'months'): { startDate: Date, endDate: Date } {
-  const today = new Date()
-  const endDate = new Date(today)
-  
-  switch (filterType) {
-    case 'this_month':
-      return {
-        startDate: startOfMonth(today),
-        endDate: today
-      }
-    case 'this_year':
-      return {
-        startDate: startOfYear(today),
-        endDate: today
-      }
-    case 'last_month':
-      const lastMonthStart = startOfMonth(subMonths(today, 1))
-      const lastMonthEnd = endOfMonth(subMonths(today, 1))
-      return {
-        startDate: lastMonthStart,
-        endDate: lastMonthEnd
-      }
-    case 'last_n':
-      const start = new Date(today)
-      if (unit === 'days') {
-        start.setDate(start.getDate() - (lastN || 7))
-      } else {
-        start.setMonth(start.getMonth() - (lastN || 1))
-      }
-      return { startDate: start, endDate: today }
-    default:
-      return { startDate: today, endDate: today }
-  }
-}
-
-// Função para obter texto do botão de filtro
-function getFilterButtonText(filterType: FilterType, lastN?: number, unit?: 'days' | 'months'): string {
-  switch (filterType) {
-    case 'period': return 'Período Personalizado'
-    case 'this_year': return 'Este Ano'
-    case 'this_month': return 'Este Mês'
-    case 'last_month': return 'Mês Passado'
-    case 'last_n': return `Últimos ${lastN} ${unit === 'days' ? 'Dias' : 'Meses'}`
-    default: return 'Selecione um período'
-  }
-}
-
-// Função para calcular agrupamento automático baseado no período
 function getAutoGroupBy(startDate: Date, endDate: Date): 'day' | 'week' | 'month' {
-  const diffTime = Math.abs(endDate.getTime() - startDate.getTime())
-  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
-  
+  const diffDays = Math.ceil(Math.abs(endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24))
   if (diffDays <= 7) return 'day'
   if (diffDays <= 90) return 'week'
   return 'month'
 }
 
-// Função para formatar data conforme agrupamento
-function formatDateByGroup(date: string, groupBy: string): string {
-  try {
-    const parsed = parseISO(date)
-    switch (groupBy) {
-      case 'day':
-        return format(parsed, "dd/MM", { locale: ptBR })
-      case 'week':
-        return format(parsed, "dd/MM", { locale: ptBR })
-      case 'month':
-        return format(parsed, "MMM", { locale: ptBR })
-      default:
-        return format(parsed, "dd/MM", { locale: ptBR })
-    }
-  } catch {
-    return date
-  }
+function formatCurrency(value: number) {
+  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 
 export default function DashboardPage() {
   const [metrics, setMetrics] = useState<any>(null)
   const [locations, setLocations] = useState<any>(null)
+  const [acessos, setAcessos] = useState<any>(null)
+  const [conversao, setConversao] = useState<any>(null)
   const [systemStatus, setSystemStatus] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [filterType, setFilterType] = useState<FilterType>('this_month')
-  const [lastNValue, setLastNValue] = useState<number>(7)
-  const [lastNUnit, setLastNUnit] = useState<'days' | 'months'>('days')
-  const [startDate, setStartDate] = useState<Date | undefined>(() => {
-    const dates = getDatesFromFilter('this_month')
-    return dates.startDate
-  })
-  const [endDate, setEndDate] = useState<Date | undefined>(() => {
-    const dates = getDatesFromFilter('this_month')
-    return dates.endDate
-  })
+  const [filterType, setFilterType] = useState<PeriodFilterType>('this_month')
+  const [startDate, setStartDate] = useState<Date | undefined>(() => getDatesFromPeriodFilter('this_month').startDate)
+  const [endDate, setEndDate] = useState<Date | undefined>(() => getDatesFromPeriodFilter('this_month').endDate)
 
-  // Atualizar datas quando o filtro muda
   useEffect(() => {
     if (filterType !== 'period') {
-      const dates = getDatesFromFilter(filterType, lastNValue, lastNUnit)
+      const dates = getDatesFromPeriodFilter(filterType)
       setStartDate(dates.startDate)
       setEndDate(dates.endDate)
     }
-  }, [filterType, lastNValue, lastNUnit])
+  }, [filterType])
 
   const loadMetrics = async () => {
     setLoading(true)
@@ -144,14 +83,18 @@ export default function DashboardPage() {
       }
       const tz = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined
       if (tz) params.timezone = tz
-      
-      const [metricsData, locationsData, statusData] = await Promise.all([
+
+      const [metricsData, locationsData, acessosData, conversaoData, statusData] = await Promise.all([
         metricsApi.leads(params),
-        metricsApi.locations(),
+        metricsApi.locations({ start_date: params.start_date, end_date: params.end_date }),
+        metricsApi.acessos({ start_date: params.start_date, end_date: params.end_date }),
+        metricsApi.conversao({ start_date: params.start_date, end_date: params.end_date }).catch(() => null),
         systemApi.status(),
       ])
       setMetrics(metricsData)
       setLocations(locationsData)
+      setAcessos(acessosData)
+      setConversao(conversaoData)
       setSystemStatus(statusData)
     } catch (err) {
       console.error("Erro ao carregar métricas:", err)
@@ -183,59 +126,30 @@ export default function DashboardPage() {
               <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
               <p className="text-sm font-medium text-destructive">{error}</p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => loadMetrics()}
-              className="shrink-0"
-            >
+            <Button variant="outline" size="sm" onClick={() => loadMetrics()} className="shrink-0">
               Tentar novamente
             </Button>
           </CardContent>
         </Card>
       )}
-      <div className="flex items-center justify-between">
+
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h2 className="text-2xl font-bold">Dashboard</h2>
           <p className="text-muted-foreground">Visão geral do sistema e métricas</p>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <Select value={filterType} onValueChange={(value: FilterType) => setFilterType(value)}>
-            <SelectTrigger className="w-[200px]">
-              <SelectValue>
-                {getFilterButtonText(filterType, lastNValue, lastNUnit)}
-              </SelectValue>
+          <Select value={filterType} onValueChange={(value: PeriodFilterType) => setFilterType(value)}>
+            <SelectTrigger className="w-[220px]">
+              <SelectValue>{getPeriodFilterLabel(filterType)}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="this_month">Este Mês</SelectItem>
-              <SelectItem value="this_year">Este Ano</SelectItem>
-              <SelectItem value="last_month">Mês Passado</SelectItem>
-              <SelectItem value="last_n">Últimos N dias/meses</SelectItem>
-              <SelectItem value="period">Período Personalizado</SelectItem>
+              {PERIOD_FILTER_OPTIONS.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
-          
-          {filterType === 'last_n' && (
-            <>
-              <Input
-                type="number"
-                min="1"
-                value={lastNValue}
-                onChange={(e) => setLastNValue(parseInt(e.target.value) || 7)}
-                className="w-20"
-              />
-              <Select value={lastNUnit} onValueChange={(value: 'days' | 'months') => setLastNUnit(value)}>
-                <SelectTrigger className="w-[120px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="days">Dias</SelectItem>
-                  <SelectItem value="months">Meses</SelectItem>
-                </SelectContent>
-              </Select>
-            </>
-          )}
-          
+
           {filterType === 'period' && (
             <>
               <Popover>
@@ -246,11 +160,7 @@ export default function DashboardPage() {
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-auto p-0" align="start">
-                  <DatePicker
-                    date={startDate}
-                    onDateChange={setStartDate}
-                    disablePastDates={false}
-                  />
+                  <DatePicker date={startDate} onDateChange={setStartDate} disablePastDates={false} />
                 </PopoverContent>
               </Popover>
               <Popover>
@@ -261,16 +171,72 @@ export default function DashboardPage() {
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-auto p-0" align="start">
-                  <DatePicker
-                    date={endDate}
-                    onDateChange={setEndDate}
-                    disablePastDates={false}
-                  />
+                  <DatePicker date={endDate} onDateChange={setEndDate} disablePastDates={false} />
                 </PopoverContent>
               </Popover>
             </>
           )}
         </div>
+      </div>
+
+      {/* Cards de conversão */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Leads no Período</CardTitle>
+            <Users className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{metrics?.period_count ?? metrics?.total ?? 0}</div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Taxa de Conversão</CardTitle>
+            <Percent className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            {conversao?.available ? (
+              <>
+                <div className="text-2xl font-bold">{conversao.summary.conversion_rate.toFixed(1)}%</div>
+                <p className="text-xs text-muted-foreground">
+                  {conversao.summary.converted_leads} de {conversao.summary.total_leads} leads
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">{conversao?.error || "Pedidos indisponível"}</p>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Faturamento Atribuído</CardTitle>
+            <DollarSign className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            {conversao?.available ? (
+              <>
+                <div className="text-2xl font-bold">{formatCurrency(conversao.summary.revenue)}</div>
+                <p className="text-xs text-muted-foreground">{conversao.summary.paid_orders} pedidos pagos</p>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">—</p>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Ticket Médio</CardTitle>
+            <TrendingUp className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            {conversao?.available ? (
+              <div className="text-2xl font-bold">{formatCurrency(conversao.summary.average_ticket)}</div>
+            ) : (
+              <p className="text-sm text-muted-foreground">—</p>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       <Tabs defaultValue="charts" className="w-full">
@@ -287,179 +253,206 @@ export default function DashboardPage() {
 
         <TabsContent value="charts" className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Distribuição por Dia da Semana */}
-            <Card className="lg:col-span-3">
-              <CardHeader>
-                <CardTitle>Distribuição por Dia da Semana</CardTitle>
-                <CardDescription>Leads cadastrados por dia da semana</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {metrics?.by_day_of_week && metrics.by_day_of_week.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={300}>
-                    <BarChart data={metrics.by_day_of_week}>
-                      <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                      <XAxis 
-                        dataKey="day_name_short" 
-                        className="text-xs"
-                        tick={{ fill: 'currentColor' }}
-                      />
-                      <YAxis 
-                        className="text-xs"
-                        tick={{ fill: 'currentColor' }}
-                        domain={[0, 'auto']}
-                      />
-                      <Tooltip 
-                        contentStyle={{ 
-                          backgroundColor: 'hsl(var(--background))',
-                          border: '1px solid hsl(var(--border))',
-                          borderRadius: '6px'
-                        }}
-                        formatter={(value?: number) => [
-                          typeof value === 'number' ? value : 0,
-                          'Leads'
-                        ]}
-                        labelFormatter={(label, payload) => `Dia: ${typeof label === "string" ? label : ""}`}
-                      />
-                      <Bar 
-                        dataKey="count" 
-                        fill="#3b82f6" 
-                        radius={[4, 4, 0, 0]}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <p className="text-sm text-muted-foreground py-8 text-center">
-                    Nenhum dado disponível.
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Distribuição por Tipo de Cliente */}
+            {/* Pizza por tipo */}
             <Card>
               <CardHeader>
-                <CardTitle>Distribuição por Tipo</CardTitle>
-                <CardDescription>Leads por tipo de cliente</CardDescription>
+                <CardTitle>Leads por Tipo</CardTitle>
+                <CardDescription>Distribuição por tipo de cliente</CardDescription>
               </CardHeader>
               <CardContent className="p-0">
-                {metrics?.by_type && metrics.by_type.length > 0 ? (
+                {metrics?.by_type?.length > 0 ? (
                   <div className="w-full h-[350px]">
                     <ResponsiveContainer width="100%" height="100%">
-                      <PieChart margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
+                      <PieChart>
                         <Pie
                           data={metrics.by_type.map((item: any) => ({
                             name: CLIENT_TYPE_LABELS[item.client_type] || item.client_type,
-                            value: item.count
+                            value: item.count,
                           }))}
                           cx="50%"
                           cy="50%"
                           labelLine={false}
                           label={({ name, percent }) => {
                             if (!percent || percent < 0.05) return null
-                            const percentValue = (percent * 100).toFixed(0)
-                            return `${name}: ${percentValue}%`
+                            return `${name}: ${(percent * 100).toFixed(0)}%`
                           }}
                           outerRadius={110}
-                          fill="#8884d8"
                           dataKey="value"
                         >
                           {metrics.by_type.map((item: any, index: number) => (
-                            <Cell key={`cell-${index}`} fill={CLIENT_TYPE_COLORS[item.client_type] || "#6b7280"} />
+                            <Cell key={index} fill={CLIENT_TYPE_COLORS[item.client_type] || "#6b7280"} />
                           ))}
                         </Pie>
-                        <Tooltip 
-                          contentStyle={{ 
-                            backgroundColor: 'hsl(var(--background))',
-                            border: '1px solid hsl(var(--border))',
-                            borderRadius: '6px'
-                          }}
-                        />
-                        <Legend 
-                          wrapperStyle={{ fontSize: '10px', paddingBottom: '16px' }} 
-                          iconType="square"
-                          formatter={(value) => <span style={{ fontSize: '11px', fontWeight: '500' }}>{value}</span>}
-                        />
+                        <Tooltip />
+                        <Legend wrapperStyle={{ fontSize: '11px' }} />
                       </PieChart>
                     </ResponsiveContainer>
                   </div>
                 ) : (
-                  <p className="text-sm text-muted-foreground py-8 text-center">
-                    Nenhum dado disponível.
-                  </p>
+                  <p className="text-sm text-muted-foreground py-8 text-center">Nenhum dado disponível.</p>
                 )}
               </CardContent>
             </Card>
 
-            {/* Leads por Estado */}
+            {/* Pizza por origem */}
             <Card>
               <CardHeader>
-                <CardTitle>Leads por Estado</CardTitle>
-                <CardDescription>Top 10 estados com mais leads</CardDescription>
+                <CardTitle>Leads por Origem</CardTitle>
+                <CardDescription>First-touch (campanhas)</CardDescription>
               </CardHeader>
-              <CardContent className="pl-0 pr-16">
-                {locations?.states && locations.states.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={350}>
-                    <BarChart data={locations.states.slice(0, 10)} layout="vertical" margin={{ top: 5, right: 10, bottom: 5, left: 10 }}>
-                      <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                      <XAxis type="number" className="text-xs" tick={{ fill: 'currentColor' }} />
-                      <YAxis 
-                        type="category" 
-                        dataKey="name" 
-                        className="text-xs"
-                        tick={{ fill: 'currentColor' }}
-                        width={80}
-                        interval={0}
-                      />
-                      <Tooltip 
-                        contentStyle={{ 
-                          backgroundColor: 'hsl(var(--background))',
-                          border: '1px solid hsl(var(--border))',
-                          borderRadius: '6px'
-                        }}
-                      />
-                      <Bar dataKey="count" fill="#3b82f6" radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+              <CardContent className="p-0">
+                {metrics?.by_origem?.length > 0 ? (
+                  <div className="w-full h-[350px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={metrics.by_origem.map((item: any) => ({
+                            name: item.origem,
+                            value: item.count,
+                          }))}
+                          cx="50%"
+                          cy="50%"
+                          labelLine={false}
+                          label={({ name, percent }) => {
+                            if (!percent || percent < 0.05) return null
+                            return `${name}: ${(percent * 100).toFixed(0)}%`
+                          }}
+                          outerRadius={110}
+                          dataKey="value"
+                        >
+                          {metrics.by_origem.map((_: any, index: number) => (
+                            <Cell key={index} fill={ORIGEM_COLORS[index % ORIGEM_COLORS.length]} />
+                          ))}
+                        </Pie>
+                        <Tooltip />
+                        <Legend wrapperStyle={{ fontSize: '10px' }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
                 ) : (
-                  <p className="text-sm text-muted-foreground py-8 text-center">
-                    Nenhum dado disponível.
-                  </p>
+                  <p className="text-sm text-muted-foreground py-8 text-center">Nenhuma origem registrada.</p>
                 )}
               </CardContent>
             </Card>
 
-            {/* Leads por Tema de Festa */}
-            {metrics?.by_theme && metrics.by_theme.length > 0 && (
-              <Card className="lg:col-span-3">
-                <CardHeader>
-                  <CardTitle>Leads por Tema de Festa</CardTitle>
-                  <CardDescription>Top temas de festa mais populares</CardDescription>
-                </CardHeader>
-                <CardContent>
+            {/* Temas */}
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle>Leads por Tema</CardTitle>
+                <CardDescription>Temas normalizados (top 10)</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {metrics?.by_theme?.length > 0 ? (
                   <ResponsiveContainer width="100%" height={300}>
                     <BarChart data={metrics.by_theme}>
                       <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                      <XAxis 
-                        dataKey="party_theme" 
-                        className="text-xs"
-                        tick={{ fill: 'currentColor' }}
-                        angle={-45}
-                        textAnchor="end"
-                        height={100}
-                      />
-                      <YAxis 
-                        className="text-xs"
-                        tick={{ fill: 'currentColor' }}
-                      />
-                      <Tooltip 
-                        contentStyle={{ 
-                          backgroundColor: 'hsl(var(--background))',
-                          border: '1px solid hsl(var(--border))',
-                          borderRadius: '6px'
-                        }}
-                      />
+                      <XAxis dataKey="party_theme" className="text-xs" angle={-35} textAnchor="end" height={90} />
+                      <YAxis className="text-xs" />
+                      <Tooltip />
                       <Bar dataKey="count" fill="#f59e0b" radius={[4, 4, 0, 0]} />
                     </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <p className="text-sm text-muted-foreground py-8 text-center">Nenhum tema disponível.</p>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Acessos do quiz */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <MousePointerClick className="h-5 w-5" />
+                  Acessos do Quiz
+                </CardTitle>
+                <CardDescription>
+                  {acessos?.total ?? 0} acessos no período (1 por sessão)
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {acessos?.by_origem?.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={300}>
+                    <BarChart data={acessos.by_origem.slice(0, 12)} layout="vertical" margin={{ left: 10, right: 10 }}>
+                      <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+                      <XAxis type="number" className="text-xs" />
+                      <YAxis type="category" dataKey="origem" width={120} className="text-xs" tick={{ fontSize: 10 }} />
+                      <Tooltip />
+                      <Bar dataKey="count" fill="#8b5cf6" radius={[0, 4, 4, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <p className="text-sm text-muted-foreground py-8 text-center">Nenhum acesso registrado.</p>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Dia da semana */}
+            <Card>
+              <CardHeader>
+                <CardTitle>Por Dia da Semana</CardTitle>
+                <CardDescription>Leads cadastrados</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {metrics?.by_day_of_week?.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={300}>
+                    <BarChart data={metrics.by_day_of_week}>
+                      <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+                      <XAxis dataKey="day_name_short" className="text-xs" />
+                      <YAxis className="text-xs" />
+                      <Tooltip />
+                      <Bar dataKey="count" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <p className="text-sm text-muted-foreground py-8 text-center">Nenhum dado disponível.</p>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Mapa */}
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle>Leads por Localização</CardTitle>
+                <CardDescription>Mapa por estado e bolhas por cidade</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {locations?.states?.length > 0 || locations?.cities?.length > 0 ? (
+                  <BrazilLeadsMap
+                    states={locations?.states || []}
+                    cities={locations?.cities || []}
+                  />
+                ) : (
+                  <p className="text-sm text-muted-foreground py-8 text-center">Sem dados de localização.</p>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Evolução */}
+            {metrics?.evolution?.length > 0 && (
+              <Card className="lg:col-span-2">
+                <CardHeader>
+                  <CardTitle>Evolução de Leads</CardTitle>
+                  <CardDescription>Cadastros no período</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <ResponsiveContainer width="100%" height={280}>
+                    <LineChart data={metrics.evolution}>
+                      <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+                      <XAxis
+                        dataKey="date"
+                        className="text-xs"
+                        tickFormatter={(v) => {
+                          try { return format(parseISO(v), "dd/MM", { locale: ptBR }) } catch { return v }
+                        }}
+                      />
+                      <YAxis className="text-xs" />
+                      <Tooltip
+                        labelFormatter={(v) => {
+                          try { return format(parseISO(String(v)), "dd/MM/yyyy", { locale: ptBR }) } catch { return String(v) }
+                        }}
+                      />
+                      <Line type="monotone" dataKey="count" stroke="#3b82f6" strokeWidth={2} name="Leads" />
+                    </LineChart>
                   </ResponsiveContainer>
                 </CardContent>
               </Card>
@@ -468,7 +461,6 @@ export default function DashboardPage() {
         </TabsContent>
 
         <TabsContent value="metrics" className="space-y-6">
-          {/* Cards de métricas - 2 colunas mobile, 4 desktop */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -480,7 +472,6 @@ export default function DashboardPage() {
                 <p className="text-xs text-muted-foreground">Total cadastrado</p>
               </CardContent>
             </Card>
-
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">Leads no Período</CardTitle>
@@ -488,12 +479,8 @@ export default function DashboardPage() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold">{metrics?.period_count || metrics?.today || 0}</div>
-                <p className="text-xs text-muted-foreground">
-                  {startDate && endDate ? "No período selecionado" : "Hoje"}
-                </p>
               </CardContent>
             </Card>
-
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">Leads Hoje</CardTitle>
@@ -501,21 +488,18 @@ export default function DashboardPage() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold">{metrics?.today || 0}</div>
-                <p className="text-xs text-muted-foreground">Cadastrados hoje</p>
               </CardContent>
             </Card>
-
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Tipos de Cliente</CardTitle>
-                <Users className="h-4 w-4 text-muted-foreground" />
+                <CardTitle className="text-sm font-medium">Acessos Quiz</CardTitle>
+                <MousePointerClick className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">{metrics?.by_type?.length || 0}</div>
-                <p className="text-xs text-muted-foreground">Categorias diferentes</p>
+                <div className="text-2xl font-bold">{acessos?.total || 0}</div>
+                <p className="text-xs text-muted-foreground">No período</p>
               </CardContent>
             </Card>
-
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">Com Instagram</CardTitle>
@@ -523,12 +507,8 @@ export default function DashboardPage() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold">{metrics?.with_instagram || 0}</div>
-                <p className="text-xs text-muted-foreground">
-                  {metrics?.total ? `${((metrics.with_instagram / metrics.total) * 100).toFixed(1)}% do total` : "Leads"}
-                </p>
               </CardContent>
             </Card>
-
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">Com Data de Festa</CardTitle>
@@ -536,12 +516,8 @@ export default function DashboardPage() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold">{metrics?.with_party_date || 0}</div>
-                <p className="text-xs text-muted-foreground">
-                  {metrics?.total ? `${((metrics.with_party_date / metrics.total) * 100).toFixed(1)}% do total` : "Leads"}
-                </p>
               </CardContent>
             </Card>
-
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">Taxa CEP</CardTitle>
@@ -549,12 +525,8 @@ export default function DashboardPage() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold">{metrics?.fill_rates?.cep?.toFixed(1) || 0}%</div>
-                <p className="text-xs text-muted-foreground">
-                  {metrics?.fill_rates?.with_cep || 0} de {metrics?.total || 0} leads
-                </p>
               </CardContent>
             </Card>
-
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">Taxa Cidade</CardTitle>
@@ -562,12 +534,8 @@ export default function DashboardPage() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold">{metrics?.fill_rates?.city?.toFixed(1) || 0}%</div>
-                <p className="text-xs text-muted-foreground">
-                  {metrics?.fill_rates?.with_city || 0} de {metrics?.total || 0} leads
-                </p>
               </CardContent>
             </Card>
-
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">Status do Sistema</CardTitle>
@@ -579,11 +547,9 @@ export default function DashboardPage() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold capitalize">
-                  {systemStatus?.status === "operational" ? "Operante" : "Com Erros"}
+                  {systemStatus?.status === "operational" ? "OK" : "Atenção"}
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  {systemStatus?.db_response_time || "—"}
-                </p>
+                <p className="text-xs text-muted-foreground">{systemStatus?.db_response_time || "—"}</p>
               </CardContent>
             </Card>
           </div>

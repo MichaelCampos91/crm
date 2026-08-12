@@ -41,13 +41,22 @@ npm install
 Criar arquivo `.env.local` na raiz do projeto:
 
 ```env
-# Banco de Dados
+# Banco de Dados (CRM)
 DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=crm_db
 DB_USER=seu_usuario
 DB_PASSWORD=sua_senha
 DB_SSL=false
+
+# Pedidos DB — SOMENTE LEITURA (cruzamento de conversão)
+# Recomendado: usuário PostgreSQL com GRANT SELECT apenas em clients e orders
+PEDIDOS_DB_HOST=localhost
+PEDIDOS_DB_PORT=5432
+PEDIDOS_DB_NAME=pedidos_db
+PEDIDOS_DB_USER=crm_readonly
+PEDIDOS_DB_PASSWORD=senha_readonly
+PEDIDOS_DB_SSL=false
 
 # Autenticação
 JWT_SECRET=seu-secret-key-aqui-mude-em-producao
@@ -68,10 +77,26 @@ psql -U seu_usuario -d crm_db -f database/schema.sql
 # Abra o arquivo database/schema.sql e execute no pgAdmin
 ```
 
+Em bancos já existentes, rode as migrations aditivas:
+
+```bash
+psql -U seu_usuario -d crm_db -f database/migrations/20260812_origem_acessos.sql
+```
+
 Execute o seed para criar o admin padrão:
 
 ```bash
 psql -U seu_usuario -d crm_db -f database/seed_admin.sql
+```
+
+#### Usuário read-only no Pedidos (recomendado)
+
+```sql
+-- Conectado em pedidos_db
+CREATE USER crm_readonly WITH PASSWORD 'senha_forte';
+GRANT CONNECT ON DATABASE pedidos_db TO crm_readonly;
+GRANT USAGE ON SCHEMA public TO crm_readonly;
+GRANT SELECT ON TABLE clients, orders TO crm_readonly;
 ```
 
 ### 4. Iniciar servidor de desenvolvimento

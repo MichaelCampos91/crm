@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DatePicker } from "@/components/quiz/DatePicker"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { CalendarIcon, Search, MessageCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Loader2, X } from "lucide-react"
+import { CalendarIcon, Search, MessageCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Loader2, X, RefreshCw } from "lucide-react"
 import { leadsApi } from "@/lib/api"
 import { formatPhone, formatDateTime } from "@/lib/utils"
 
@@ -203,6 +203,7 @@ export default function LeadsPage() {
                 <TableRow>
                   <TableHead>Nome</TableHead>
                   <TableHead>WhatsApp</TableHead>
+                  <TableHead>Origem</TableHead>
                   <TableHead>Cidade/Estado</TableHead>
                   <TableHead>Tipo</TableHead>
                   <TableHead>Tema</TableHead>
@@ -211,9 +212,30 @@ export default function LeadsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {leads.map((lead) => (
+                {leads.map((lead) => {
+                  const updatedMs = lead.updated_at ? new Date(lead.updated_at).getTime() : 0
+                  const createdMs = lead.created_at ? new Date(lead.created_at).getTime() : 0
+                  const isRecorrente =
+                    (lead.origem_touches || 1) > 1 ||
+                    (updatedMs > 0 && createdMs > 0 && updatedMs - createdMs > 60_000)
+                  const origemDisplay = lead.origem_atual || lead.origem_primeira || "—"
+                  const history = Array.isArray(lead.origem_history) ? lead.origem_history : []
+                  return (
                   <TableRow key={lead.id}>
-                    <TableCell className="font-medium">{lead.name}</TableCell>
+                    <TableCell className="font-medium">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span>{lead.name}</span>
+                        {isRecorrente && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                            title="Lead recorrente — retornou ao quiz ou veio de outra campanha"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            Recorrente
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
                     <TableCell>
                       <a
                         href={`https://wa.me/${lead.phone.replace(/\D/g, "")}`}
@@ -224,6 +246,40 @@ export default function LeadsPage() {
                         <MessageCircle className="h-4 w-4" />
                         {formatPhone(lead.phone)}
                       </a>
+                    </TableCell>
+                    <TableCell>
+                      {history.length > 1 ? (
+                        <Popover>
+                          <PopoverTrigger asChild>
+                            <button className="text-sm text-left hover:underline max-w-[160px] truncate">
+                              {origemDisplay}
+                            </button>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-64 p-3" align="start">
+                            <p className="text-xs font-semibold mb-2">Histórico de origem</p>
+                            <p className="text-[11px] text-muted-foreground mb-2">
+                              Relatórios usam apenas a primeira origem.
+                            </p>
+                            <ul className="space-y-1 max-h-40 overflow-auto">
+                              {history.map((h: any, idx: number) => (
+                                <li key={idx} className="text-xs flex justify-between gap-2">
+                                  <span className="truncate">{h.origem || "sem_origem"}</span>
+                                  <span className="text-muted-foreground shrink-0">
+                                    {h.created_at ? formatDateTime(h.created_at) : ""}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                            {lead.origem_primeira && (
+                              <p className="text-[11px] mt-2 pt-2 border-t">
+                                First-touch: <strong>{lead.origem_primeira}</strong>
+                              </p>
+                            )}
+                          </PopoverContent>
+                        </Popover>
+                      ) : (
+                        <span className="text-sm">{origemDisplay}</span>
+                      )}
                     </TableCell>
                     <TableCell>
                       {lead.city && lead.state ? `${lead.city} - ${lead.state}` : "—"}
@@ -241,7 +297,8 @@ export default function LeadsPage() {
                       {formatDateTime(lead.created_at)}
                     </TableCell>
                   </TableRow>
-                ))}
+                  )
+                })}
               </TableBody>
             </Table>
 

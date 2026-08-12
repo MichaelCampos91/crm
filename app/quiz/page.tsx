@@ -10,9 +10,10 @@ import { PhoneInput } from "@/components/quiz/PhoneInput"
 import { CepInput } from "@/components/quiz/CepInput"
 import { DatePicker } from "@/components/quiz/DatePicker"
 import { ArrowLeft, ArrowRight, MessageCircle, Loader2 } from "lucide-react"
-import { leadsApi } from "@/lib/api"
+import { leadsApi, quizApi } from "@/lib/api"
 import { format } from "date-fns"
 import { ptBR } from "date-fns/locale"
+import { sanitizeOrigem } from "@/lib/origem"
 
 interface FormData {
   phone: string
@@ -39,7 +40,22 @@ const initialFormData: FormData = {
 }
 
 const STORAGE_KEY = "crm_quiz_data"
+const ORIGEM_STORAGE_KEY = "crm_quiz_origem"
+const SESSION_KEY = "crm_quiz_session_key"
+const ACCESS_SENT_KEY = "crm_quiz_access_sent"
 const WHATSAPP_NUMBER = "5518997264861"
+
+function getOrCreateSessionKey(): string {
+  let key = sessionStorage.getItem(SESSION_KEY)
+  if (!key) {
+    key =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `s_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`
+    sessionStorage.setItem(SESSION_KEY, key)
+  }
+  return key
+}
 
 export default function QuizPage() {
   const [step, setStep] = useState(1)
@@ -51,8 +67,34 @@ export default function QuizPage() {
   const [isCheckingPhone, setIsCheckingPhone] = useState(false)
   const [existingLead, setExistingLead] = useState<any>(null)
   const [welcomeMessage, setWelcomeMessage] = useState<string | null>(null)
+  const [origem, setOrigem] = useState<string | null>(null)
 
   const totalSteps = 9
+
+  // Captura origem + registra 1 acesso por sessão
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search)
+      const fromUrl = sanitizeOrigem(params.get("origem"))
+      const stored = sanitizeOrigem(sessionStorage.getItem(ORIGEM_STORAGE_KEY))
+      const resolved = fromUrl || stored
+      if (resolved) {
+        sessionStorage.setItem(ORIGEM_STORAGE_KEY, resolved)
+      }
+      setOrigem(resolved)
+
+      const sessionKey = getOrCreateSessionKey()
+      if (!sessionStorage.getItem(ACCESS_SENT_KEY)) {
+        sessionStorage.setItem(ACCESS_SENT_KEY, "1")
+        quizApi.trackAccess(sessionKey, resolved).catch((e) => {
+          console.error("Erro ao registrar acesso do quiz:", e)
+          sessionStorage.removeItem(ACCESS_SENT_KEY)
+        })
+      }
+    } catch (e) {
+      console.error("Erro ao capturar origem:", e)
+    }
+  }, [])
 
   // Carrega dados do localStorage ao iniciar
   useEffect(() => {
@@ -243,7 +285,7 @@ export default function QuizPage() {
   const handleSubmit = async () => {
     setIsSubmitting(true)
     try {
-      // Salva o lead no banco
+      // Salva o lead no banco (origem first/last-touch tratado na API)
       await leadsApi.create({
         phone: formData.phone.replace(/\D/g, ""),
         name: formData.name,
@@ -254,6 +296,7 @@ export default function QuizPage() {
         state: formData.state || null,
         party_theme: formData.partyTheme,
         party_date: formData.partyDate ? format(formData.partyDate, "yyyy-MM-dd") : null,
+        origem: origem || sanitizeOrigem(sessionStorage.getItem(ORIGEM_STORAGE_KEY)),
       })
 
       // Monta o texto do WhatsApp (sem emojis)

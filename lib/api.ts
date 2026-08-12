@@ -38,7 +38,7 @@ export const leadsApi = {
     request<{ exists: boolean; lead?: any }>(`/leads/check/${phone.replace(/\D/g, '')}`),
   
   create: (data: any) => 
-    request<{ success: boolean; id: number }>('/leads', { method: 'POST', body: data }),
+    request<{ success: boolean; id: number; recorrente?: boolean; origem_touches?: number }>('/leads', { method: 'POST', body: data }),
   
   list: (params: Record<string, any> = {}) => {
     const query = new URLSearchParams(params).toString()
@@ -54,6 +54,15 @@ export const leadsApi = {
   },
 }
 
+// Quiz access (público)
+export const quizApi = {
+  trackAccess: (session_key: string, origem: string | null) =>
+    request<{ success: boolean; recorded: boolean }>('/quiz/access', {
+      method: 'POST',
+      body: { session_key, origem },
+    }),
+}
+
 // Auth
 export const authApi = {
   login: (email: string, password: string) =>
@@ -67,14 +76,22 @@ export const authApi = {
   me: () => request<{ user: any }>('/auth/me'),
 }
 
+function appendDateParams(
+  queryParams: URLSearchParams,
+  params?: { date?: string; start_date?: string; end_date?: string; group_by?: 'day' | 'week' | 'month' }
+) {
+  if (params?.date) queryParams.append('date', params.date)
+  if (params?.start_date) queryParams.append('start_date', params.start_date)
+  if (params?.end_date) queryParams.append('end_date', params.end_date)
+  if (params?.group_by) queryParams.append('group_by', params.group_by)
+}
+
 // Metrics
 export const metricsApi = {
-  leads: (params?: { date?: string; start_date?: string; end_date?: string; group_by?: 'day' | 'week' | 'month' }) => {
+  leads: (params?: { date?: string; start_date?: string; end_date?: string; group_by?: 'day' | 'week' | 'month'; timezone?: string }) => {
     const queryParams = new URLSearchParams()
-    if (params?.date) queryParams.append('date', params.date)
-    if (params?.start_date) queryParams.append('start_date', params.start_date)
-    if (params?.end_date) queryParams.append('end_date', params.end_date)
-    if (params?.group_by) queryParams.append('group_by', params.group_by)
+    appendDateParams(queryParams, params)
+    if (params?.timezone) queryParams.append('timezone', params.timezone)
     const query = queryParams.toString()
     return request<{
       total: number
@@ -88,6 +105,7 @@ export const metricsApi = {
       with_instagram: number
       with_party_date: number
       by_theme: { party_theme: string; count: number }[]
+      by_origem: { origem: string; count: number }[]
       fill_rates: {
         cep: number
         city: number
@@ -97,12 +115,67 @@ export const metricsApi = {
     }>(`/metrics/leads${query ? `?${query}` : ''}`)
   },
   
-  locations: () =>
-    request<{
+  locations: (params?: { start_date?: string; end_date?: string }) => {
+    const queryParams = new URLSearchParams()
+    appendDateParams(queryParams, params)
+    const query = queryParams.toString()
+    return request<{
       states: { name: string; count: number }[]
-      cities: { name: string; state: string; count: number }[]
+      cities: { name: string; state: string; count: number; lat: number | null; lng: number | null }[]
       unknown: number
-    }>('/metrics/locations'),
+    }>(`/metrics/locations${query ? `?${query}` : ''}`)
+  },
+
+  acessos: (params?: { start_date?: string; end_date?: string }) => {
+    const queryParams = new URLSearchParams()
+    appendDateParams(queryParams, params)
+    const query = queryParams.toString()
+    return request<{
+      total: number
+      by_origem: { origem: string; count: number }[]
+      evolution: { date: string; count: number }[]
+    }>(`/metrics/acessos${query ? `?${query}` : ''}`)
+  },
+
+  conversao: (params?: { start_date?: string; end_date?: string }) => {
+    const queryParams = new URLSearchParams()
+    appendDateParams(queryParams, params)
+    const query = queryParams.toString()
+    return request<{
+      available: boolean
+      error: string | null
+      summary: {
+        total_leads: number
+        matched_clients: number
+        converted_leads: number
+        conversion_rate: number
+        revenue: number
+        paid_orders: number
+        average_ticket: number
+      }
+      by_origem: Array<{ key: string; leads: number; converted: number; revenue: number; rate: number }>
+      by_type: Array<{ key: string; leads: number; converted: number; revenue: number; rate: number }>
+      by_theme: Array<{ key: string; leads: number; converted: number; revenue: number; rate: number }>
+      evolution: Array<{ date: string; leads: number; converted: number; revenue: number }>
+      funnel: { leads: number; matched: number; converted: number }
+    }>(`/metrics/conversao${query ? `?${query}` : ''}`)
+  },
+}
+
+export const conversaoApi = {
+  leads: (params: Record<string, any> = {}) => {
+    const query = new URLSearchParams(params).toString()
+    return request<{
+      available: boolean
+      error?: string
+      data: any[]
+      total: number
+      current_page: number
+      per_page: number
+      last_page: number
+      summary?: any
+    }>(`/conversao/leads?${query}`)
+  },
 }
 
 // System
