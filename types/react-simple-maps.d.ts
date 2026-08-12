@@ -30,11 +30,14 @@ declare module 'react-simple-maps' {
     style?: any
     onMouseEnter?: (event: any) => void
     onMouseLeave?: (event: any) => void
+    onClick?: (event: any) => void
   }>
   export const Marker: React.FC<{
     coordinates: [number, number]
     onMouseEnter?: (event: any) => void
     onMouseLeave?: (event: any) => void
+    onClick?: (event: any) => void
     children?: React.ReactNode
   }>
 }
+

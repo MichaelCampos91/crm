@@ -21,40 +21,77 @@ export async function GET(request: NextRequest) {
       params.push(start_date, end_date)
     }
 
-    const totalResult = await query(
-      `SELECT COUNT(*) as total FROM quiz_accesses WHERE ${periodWhere}`,
-      params
-    )
-    const total = parseInt(totalResult.rows[0].total)
+    const [totalAccessResult, byAccessResult, totalLeadsResult, byLeadsResult, evolutionResult] =
+      await Promise.all([
+        query(
+          `SELECT COUNT(*) as total FROM quiz_accesses WHERE ${periodWhere}`,
+          params
+        ),
+        query(
+          `SELECT origem, COUNT(*) as count
+           FROM quiz_accesses
+           WHERE ${periodWhere}
+           GROUP BY origem`,
+          params
+        ),
+        query(
+          `SELECT COUNT(*) as total FROM leads WHERE ${periodWhere}`,
+          params
+        ),
+        // Cadastros concluídos por first-touch (não usa histórico)
+        query(
+          `SELECT COALESCE(origem_primeira, 'sem_origem') as origem, COUNT(*) as count
+           FROM leads
+           WHERE ${periodWhere}
+           GROUP BY COALESCE(origem_primeira, 'sem_origem')`,
+          params
+        ),
+        query(
+          `SELECT DATE(created_at) as date, COUNT(*) as count
+           FROM quiz_accesses
+           WHERE ${periodWhere}
+           GROUP BY DATE(created_at)
+           ORDER BY date ASC`,
+          params
+        ),
+      ])
 
-    const byOrigemResult = await query(
-      `SELECT origem, COUNT(*) as count
-       FROM quiz_accesses
-       WHERE ${periodWhere}
-       GROUP BY origem
-       ORDER BY count DESC
-       LIMIT 50`,
-      params
-    )
-    const by_origem = byOrigemResult.rows.map((row: any) => ({
-      origem: row.origem,
-      count: parseInt(row.count),
-    }))
+    const merged = new Map<
+      string,
+      { origem: string; acessos: number; cadastros: number }
+    >()
 
-    const evolutionResult = await query(
-      `SELECT DATE(created_at) as date, COUNT(*) as count
-       FROM quiz_accesses
-       WHERE ${periodWhere}
-       GROUP BY DATE(created_at)
-       ORDER BY date ASC`,
-      params
+    for (const row of byAccessResult.rows) {
+      const origem = row.origem || 'sem_origem'
+      merged.set(origem, {
+        origem,
+        acessos: parseInt(row.count),
+        cadastros: 0,
+      })
+    }
+
+    for (const row of byLeadsResult.rows) {
+      const origem = row.origem || 'sem_origem'
+      const existing = merged.get(origem) || { origem, acessos: 0, cadastros: 0 }
+      existing.cadastros = parseInt(row.count)
+      merged.set(origem, existing)
+    }
+
+    const by_origem = Array.from(merged.values()).sort(
+      (a, b) => b.acessos + b.cadastros - (a.acessos + a.cadastros)
     )
+
     const evolution = evolutionResult.rows.map((row: any) => ({
       date: row.date.toISOString().split('T')[0],
       count: parseInt(row.count),
     }))
 
-    return NextResponse.json({ total, by_origem, evolution })
+    return NextResponse.json({
+      total: parseInt(totalAccessResult.rows[0].total),
+      total_cadastros: parseInt(totalLeadsResult.rows[0].total),
+      by_origem,
+      evolution,
+    })
   } catch (error: any) {
     if (error.message === 'Token não fornecido' || error.message === 'Token inválido ou expirado') {
       return authErrorResponse(error.message, 401)

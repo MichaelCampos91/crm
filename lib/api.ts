@@ -120,8 +120,19 @@ export const metricsApi = {
     appendDateParams(queryParams, params)
     const query = queryParams.toString()
     return request<{
-      states: { name: string; count: number }[]
-      cities: { name: string; state: string; count: number; lat: number | null; lng: number | null }[]
+      states: {
+        name: string
+        count: number
+        by_type: { client_type: string; count: number }[]
+      }[]
+      cities: {
+        name: string
+        state: string
+        count: number
+        lat: number | null
+        lng: number | null
+        by_type: { client_type: string; count: number }[]
+      }[]
       unknown: number
     }>(`/metrics/locations${query ? `?${query}` : ''}`)
   },
@@ -132,7 +143,8 @@ export const metricsApi = {
     const query = queryParams.toString()
     return request<{
       total: number
-      by_origem: { origem: string; count: number }[]
+      total_cadastros: number
+      by_origem: { origem: string; acessos: number; cadastros: number }[]
       evolution: { date: string; count: number }[]
     }>(`/metrics/acessos${query ? `?${query}` : ''}`)
   },

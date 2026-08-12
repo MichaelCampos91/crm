@@ -358,7 +358,7 @@ export default function DashboardPage() {
               </CardContent>
             </Card>
 
-            {/* Acessos do quiz */}
+            {/* Acessos + cadastros do quiz por origem */}
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -366,22 +366,77 @@ export default function DashboardPage() {
                   Acessos do Quiz
                 </CardTitle>
                 <CardDescription>
-                  {acessos?.total ?? 0} acessos no período (1 por sessão)
+                  {(acessos?.total ?? 0)} acessos · {(acessos?.total_cadastros ?? 0)} cadastros concluídos
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 {acessos?.by_origem?.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={300}>
-                    <BarChart data={acessos.by_origem.slice(0, 12)} layout="vertical" margin={{ left: 10, right: 10 }}>
+                  <ResponsiveContainer width="100%" height={320}>
+                    <BarChart
+                      data={acessos.by_origem.slice(0, 12)}
+                      layout="vertical"
+                      margin={{ left: 10, right: 16, top: 4, bottom: 4 }}
+                    >
                       <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                      <XAxis type="number" className="text-xs" />
-                      <YAxis type="category" dataKey="origem" width={120} className="text-xs" tick={{ fontSize: 10 }} />
-                      <Tooltip />
-                      <Bar dataKey="count" fill="#8b5cf6" radius={[0, 4, 4, 0]} />
+                      <XAxis type="number" className="text-xs" allowDecimals={false} />
+                      <YAxis
+                        type="category"
+                        dataKey="origem"
+                        width={120}
+                        className="text-xs"
+                        tick={{ fontSize: 10 }}
+                      />
+                      <Tooltip
+                        cursor={{ fill: "rgba(148, 163, 184, 0.12)" }}
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.length) return null
+                          const item = payload[0]
+                          const origem = String(item?.payload?.origem ?? "")
+                          const dataKey = String(item?.dataKey ?? "")
+                          const value = typeof item?.value === "number" ? item.value : 0
+                          const isAcessos = dataKey === "acessos"
+                          return (
+                            <div className="rounded-md border bg-background px-3 py-2 text-xs shadow-sm space-y-0.5">
+                              <p>
+                                <span className="text-muted-foreground">Origem: </span>
+                                <span className="font-medium">{origem}</span>
+                              </p>
+                              <p>
+                                <span className="text-muted-foreground">
+                                  {isAcessos ? "Acessos: " : "Cadastros: "}
+                                </span>
+                                <span className="font-semibold tabular-nums">{value}</span>
+                              </p>
+                            </div>
+                          )
+                        }}
+                      />
+                      <Legend
+                        wrapperStyle={{ fontSize: "11px" }}
+                        formatter={(value) =>
+                          value === "acessos" ? "Acessos" : "Cadastros concluídos"
+                        }
+                      />
+                      <Bar
+                        dataKey="acessos"
+                        name="acessos"
+                        fill="#8b5cf6"
+                        radius={[0, 4, 4, 0]}
+                        barSize={10}
+                      />
+                      <Bar
+                        dataKey="cadastros"
+                        name="cadastros"
+                        fill="#10b981"
+                        radius={[0, 4, 4, 0]}
+                        barSize={10}
+                      />
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
-                  <p className="text-sm text-muted-foreground py-8 text-center">Nenhum acesso registrado.</p>
+                  <p className="text-sm text-muted-foreground py-8 text-center">
+                    Nenhum acesso ou cadastro no período.
+                  </p>
                 )}
               </CardContent>
             </Card>

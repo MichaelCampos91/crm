@@ -1,33 +1,85 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react"
 import {
   ComposableMap,
   Geographies,
   Geography,
   Marker,
-  ZoomableGroup,
 } from "react-simple-maps"
+import { Hand, Minus, Plus, RotateCcw } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
+import { getStateName, getStateRegion } from "@/lib/brazil-regions"
 
 const GEO_URL = "/maps/brazil-states.geojson"
+const MIN_ZOOM = 1
+const MAX_ZOOM = 6
+const ZOOM_STEP = 1.18
+const MAP_BASE_W = 800
+const MAP_BASE_H = 560
 
-type StateDatum = { name: string; count: number }
+const CLIENT_TYPE_LABELS: Record<string, string> = {
+  decoradora_profissional: "Decoradora Profissional",
+  pegue_monte: "Pegue & Monte",
+  propria_decoracao: "Própria Decoração",
+}
+
+type TypeCount = { client_type: string; count: number }
+type StateDatum = { name: string; count: number; by_type?: TypeCount[] }
 type CityDatum = {
   name: string
   state: string
   count: number
   lat: number | null
   lng: number | null
+  by_type?: TypeCount[]
 }
+
+type Selection =
+  | { kind: "state"; uf: string }
+  | { kind: "city"; name: string; state: string }
+  | null
 
 function colorScale(count: number, max: number): string {
   if (!count || max <= 0) return "#e5e7eb"
   const t = Math.min(1, count / max)
-  // blue scale
   const r = Math.round(219 - t * 160)
   const g = Math.round(234 - t * 120)
   const b = Math.round(254 - t * 40)
   return `rgb(${r},${g},${b})`
+}
+
+function clamp(n: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, n))
+}
+
+function TypeList({ items }: { items: TypeCount[] }) {
+  if (!items.length) {
+    return <p className="text-xs text-muted-foreground">Sem dados por tipo.</p>
+  }
+  return (
+    <ul className="space-y-1.5">
+      {items.map((item) => (
+        <li
+          key={item.client_type}
+          className="flex items-center justify-between gap-2 text-xs"
+        >
+          <span className="text-muted-foreground truncate">
+            {CLIENT_TYPE_LABELS[item.client_type] || item.client_type}
+          </span>
+          <span className="font-semibold tabular-nums shrink-0">{item.count}</span>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 export function BrazilLeadsMap({
@@ -37,11 +89,25 @@ export function BrazilLeadsMap({
   states: StateDatum[]
   cities: CityDatum[]
 }) {
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const [zoom, setZoom] = useState(1)
+  const zoomRef = useRef(1)
+  const [selection, setSelection] = useState<Selection>(null)
   const [tooltip, setTooltip] = useState<string | null>(null)
+  const [panMode, setPanMode] = useState(false)
+  const [spaceHeld, setSpaceHeld] = useState(false)
+  const [isPanning, setIsPanning] = useState(false)
+  const panRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+
+  const panActive = panMode || spaceHeld
+
+  useEffect(() => {
+    zoomRef.current = zoom
+  }, [zoom])
 
   const stateMap = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const s of states) m.set(String(s.name).toUpperCase(), s.count)
+    const m = new Map<string, StateDatum>()
+    for (const s of states) m.set(String(s.name).toUpperCase(), s)
     return m
   }, [states])
 
@@ -60,75 +126,478 @@ export function BrazilLeadsMap({
     [cities]
   )
 
+  const citiesByState = useMemo(() => {
+    const m = new Map<string, CityDatum[]>()
+    for (const c of cities) {
+      const uf = String(c.state).toUpperCase()
+      const list = m.get(uf) || []
+      list.push(c)
+      m.set(uf, list)
+    }
+    for (const [uf, list] of Array.from(m.entries())) {
+      list.sort((a, b) => b.count - a.count)
+      m.set(uf, list)
+    }
+    return m
+  }, [cities])
+
+  const applyZoomAtPoint = useCallback((nextZoom: number, clientX: number, clientY: number) => {
+    const el = viewportRef.current
+    const prev = zoomRef.current
+    const clamped = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM)
+    if (clamped === prev) return
+
+    if (!el) {
+      zoomRef.current = clamped
+      setZoom(clamped)
+      return
+    }
+
+    const rect = el.getBoundingClientRect()
+    const offsetX = clientX - rect.left
+    const offsetY = clientY - rect.top
+    const contentX = el.scrollLeft + offsetX
+    const contentY = el.scrollTop + offsetY
+    const ratio = clamped / prev
+
+    zoomRef.current = clamped
+    setZoom(clamped)
+
+    requestAnimationFrame(() => {
+      el.scrollLeft = contentX * ratio - offsetX
+      el.scrollTop = contentY * ratio - offsetY
+    })
+  }, [])
+
+  const zoomByButton = (factor: number) => {
+    const el = viewportRef.current
+    const next = zoomRef.current * factor
+    if (!el) {
+      const clamped = clamp(next, MIN_ZOOM, MAX_ZOOM)
+      zoomRef.current = clamped
+      setZoom(clamped)
+      return
+    }
+    const rect = el.getBoundingClientRect()
+    applyZoomAtPoint(next, rect.left + rect.width / 2, rect.top + rect.height / 2)
+  }
+
+  const resetView = () => {
+    zoomRef.current = 1
+    setZoom(1)
+    setSelection(null)
+    const el = viewportRef.current
+    if (el) {
+      el.scrollLeft = 0
+      el.scrollTop = 0
+    }
+  }
+
+  // Space = temporary pan mode
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat) return
+      const tag = (e.target as HTMLElement)?.tagName
+      if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable) {
+        return
+      }
+      e.preventDefault()
+      setSpaceHeld(true)
+    }
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") {
+        setSpaceHeld(false)
+        setIsPanning(false)
+        panRef.current = null
+      }
+    }
+    window.addEventListener("keydown", onKeyDown, { passive: false })
+    window.addEventListener("keyup", onKeyUp)
+    return () => {
+      window.removeEventListener("keydown", onKeyDown)
+      window.removeEventListener("keyup", onKeyUp)
+    }
+  }, [])
+
+  // Wheel zoom com listener não-passive (permite preventDefault)
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+    const onWheelNative = (e: WheelEvent) => {
+      e.preventDefault()
+      const direction = e.deltaY > 0 ? 1 / ZOOM_STEP : ZOOM_STEP
+      applyZoomAtPoint(zoomRef.current * direction, e.clientX, e.clientY)
+    }
+    el.addEventListener("wheel", onWheelNative, { passive: false })
+    return () => el.removeEventListener("wheel", onWheelNative)
+  }, [applyZoomAtPoint])
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!panActive) return
+    if (e.button !== 0) return
+    const el = viewportRef.current
+    if (!el) return
+    e.preventDefault()
+    el.setPointerCapture(e.pointerId)
+    setIsPanning(true)
+    panRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      left: el.scrollLeft,
+      top: el.scrollTop,
+    }
+  }
+
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!isPanning || !panRef.current || !viewportRef.current) return
+    const dx = e.clientX - panRef.current.x
+    const dy = e.clientY - panRef.current.y
+    viewportRef.current.scrollLeft = panRef.current.left - dx
+    viewportRef.current.scrollTop = panRef.current.top - dy
+  }
+
+  const endPan = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!isPanning) return
+    try {
+      viewportRef.current?.releasePointerCapture(e.pointerId)
+    } catch {
+      /* ignore */
+    }
+    setIsPanning(false)
+    panRef.current = null
+  }
+
+  const selectState = (uf: string) => {
+    if (panActive) return
+    setSelection({ kind: "state", uf })
+  }
+
+  const selectCity = (city: CityDatum) => {
+    if (panActive) return
+    setSelection({ kind: "city", name: city.name, state: city.state })
+  }
+
+  const selectedState =
+    selection?.kind === "state" ? stateMap.get(selection.uf) : undefined
+  const selectedCity =
+    selection?.kind === "city"
+      ? cities.find(
+          (c) =>
+            c.name === selection.name &&
+            String(c.state).toUpperCase() === selection.state.toUpperCase()
+        )
+      : undefined
+
+  const mapWidth = MAP_BASE_W * zoom
+  const mapHeight = MAP_BASE_H * zoom
+
+  const cursorClass = panActive
+    ? isPanning
+      ? "cursor-grabbing"
+      : "cursor-grab"
+    : "cursor-default"
+
   return (
-    <div className="relative w-full">
-      <ComposableMap
-        projection="geoMercator"
-        projectionConfig={{ scale: 700, center: [-52, -15] }}
-        width={800}
-        height={520}
-        style={{ width: "100%", height: "auto" }}
-      >
-        <ZoomableGroup center={[-52, -15]} minZoom={1} maxZoom={4}>
-          <Geographies geography={GEO_URL}>
-            {({ geographies }) =>
-              geographies.map((geo) => {
-                const sigla = String(geo.properties.sigla || "").toUpperCase()
-                const count = stateMap.get(sigla) || 0
-                return (
-                  <Geography
-                    key={geo.rsmKey}
-                    geography={geo}
-                    fill={colorScale(count, maxState)}
-                    stroke="#ffffff"
-                    strokeWidth={0.6}
-                    style={{
-                      default: { outline: "none" },
-                      hover: { outline: "none", fill: "#60a5fa" },
-                      pressed: { outline: "none" },
-                    }}
-                    onMouseEnter={() =>
-                      setTooltip(`${sigla}: ${count} lead${count === 1 ? "" : "s"}`)
-                    }
-                    onMouseLeave={() => setTooltip(null)}
-                  />
-                )
-              })
-            }
-          </Geographies>
+    <div className="w-full">
+      <div className="flex flex-col lg:flex-row gap-3 lg:gap-4 min-h-[420px]">
+        {/* Mapa — 3/4 */}
+        <div className="w-full lg:w-3/4 min-w-0 flex flex-col gap-2">
+          <div className="flex items-center gap-1 flex-wrap">
+            <Button
+              type="button"
+              size="sm"
+              variant={panMode ? "default" : "outline"}
+              className="h-8 gap-1.5"
+              aria-pressed={panMode}
+              title="Mover mapa (ou segure Espaço)"
+              onClick={() => setPanMode((v) => !v)}
+            >
+              <Hand className="h-4 w-4" />
+              Mover
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 w-8 p-0"
+              title="Aumentar zoom"
+              onClick={() => zoomByButton(ZOOM_STEP)}
+              disabled={zoom >= MAX_ZOOM}
+            >
+              <Plus className="h-4 w-4" />
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 w-8 p-0"
+              title="Diminuir zoom"
+              onClick={() => zoomByButton(1 / ZOOM_STEP)}
+              disabled={zoom <= MIN_ZOOM}
+            >
+              <Minus className="h-4 w-4" />
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 gap-1.5"
+              title="Resetar zoom e seleção"
+              onClick={resetView}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset
+            </Button>
+            <span className="text-xs text-muted-foreground ml-1 tabular-nums">
+              {Math.round(zoom * 100)}%
+            </span>
+            {spaceHeld && (
+              <span className="text-[10px] uppercase tracking-wide text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+                Espaço · mover
+              </span>
+            )}
+          </div>
 
-          {bubbledCities.map((city) => {
-            const r = 4 + (city.count / maxCity) * 18
-            return (
-              <Marker
-                key={`${city.name}-${city.state}`}
-                coordinates={[city.lng as number, city.lat as number]}
-                onMouseEnter={() =>
-                  setTooltip(`${city.name}/${city.state}: ${city.count} lead${city.count === 1 ? "" : "s"}`)
-                }
-                onMouseLeave={() => setTooltip(null)}
+          <div
+            ref={viewportRef}
+            className={cn(
+              "relative h-[380px] sm:h-[440px] lg:h-[480px] rounded-md border bg-slate-50 overflow-auto overscroll-contain",
+              cursorClass,
+              panActive && "select-none"
+            )}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={endPan}
+            onPointerCancel={endPan}
+          >
+            <div
+              style={{
+                width: mapWidth,
+                height: mapHeight,
+                position: "relative",
+              }}
+            >
+              <ComposableMap
+                projection="geoMercator"
+                projectionConfig={{ scale: 700, center: [-52, -15] }}
+                width={MAP_BASE_W}
+                height={MAP_BASE_H}
+                style={{
+                  width: mapWidth,
+                  height: mapHeight,
+                  display: "block",
+                  pointerEvents: panActive ? "none" : "auto",
+                }}
               >
-                <circle
-                  r={r}
-                  fill="rgba(245, 158, 11, 0.55)"
-                  stroke="#b45309"
-                  strokeWidth={1}
-                />
-              </Marker>
-            )
-          })}
-        </ZoomableGroup>
-      </ComposableMap>
+                <Geographies geography={GEO_URL}>
+                  {({ geographies }) =>
+                    geographies.map((geo) => {
+                      const sigla = String(geo.properties.sigla || "").toUpperCase()
+                      const datum = stateMap.get(sigla)
+                      const count = datum?.count || 0
+                      const isSelected =
+                        selection?.kind === "state" && selection.uf === sigla
+                      return (
+                        <Geography
+                          key={geo.rsmKey}
+                          geography={geo}
+                          fill={
+                            isSelected
+                              ? "#2563eb"
+                              : colorScale(count, maxState)
+                          }
+                          stroke={isSelected ? "#1e3a8a" : "#ffffff"}
+                          strokeWidth={isSelected ? 1.2 : 0.6}
+                          style={{
+                            default: { outline: "none", cursor: panActive ? "inherit" : "pointer" },
+                            hover: {
+                              outline: "none",
+                              fill: isSelected ? "#2563eb" : "#60a5fa",
+                              cursor: panActive ? "inherit" : "pointer",
+                            },
+                            pressed: { outline: "none" },
+                          }}
+                          onMouseEnter={() => {
+                            if (!panActive) {
+                              setTooltip(
+                                `${getStateName(sigla)} (${sigla}): ${count} lead${count === 1 ? "" : "s"}`
+                              )
+                            }
+                          }}
+                          onMouseLeave={() => setTooltip(null)}
+                          onClick={() => selectState(sigla)}
+                        />
+                      )
+                    })
+                  }
+                </Geographies>
 
-      {tooltip && (
-        <div className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded bg-background/95 border px-3 py-1 text-xs shadow-sm">
-          {tooltip}
+                {bubbledCities.map((city) => {
+                  const baseR = 4 + (city.count / maxCity) * 18
+                  // Encolhe no espaço do SVG conforme o mapa cresce (tamanho visual estável)
+                  const r = Math.max(2.5, baseR / zoom)
+                  const isSelected =
+                    selection?.kind === "city" &&
+                    selection.name === city.name &&
+                    selection.state === city.state
+                  return (
+                    <Marker
+                      key={`${city.name}-${city.state}`}
+                      coordinates={[city.lng as number, city.lat as number]}
+                    >
+                      <circle
+                        r={r}
+                        fill={
+                          isSelected
+                            ? "rgba(217, 119, 6, 0.85)"
+                            : "rgba(245, 158, 11, 0.55)"
+                        }
+                        stroke={isSelected ? "#78350f" : "#b45309"}
+                        strokeWidth={isSelected ? 1.5 / zoom : 1 / zoom}
+                        style={{ cursor: panActive ? "inherit" : "pointer" }}
+                        onMouseEnter={() => {
+                          if (!panActive) {
+                            setTooltip(
+                              `${city.name}/${city.state}: ${city.count} lead${city.count === 1 ? "" : "s"}`
+                            )
+                          }
+                        }}
+                        onMouseLeave={() => setTooltip(null)}
+                        onClick={(ev) => {
+                          ev.stopPropagation()
+                          selectCity(city)
+                        }}
+                      />
+                    </Marker>
+                  )
+                })}
+              </ComposableMap>
+            </div>
+
+            {tooltip && !panActive && (
+              <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 z-10">
+                <div className="rounded bg-background/95 border px-3 py-1 text-xs shadow-sm whitespace-nowrap">
+                  {tooltip}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between text-xs text-muted-foreground px-0.5">
+            <span>Cores = leads por estado · Bolhas = cidades</span>
+            <span>Scroll para zoom · Espaço ou Mover para arrastar</span>
+          </div>
         </div>
-      )}
 
-      <div className="flex items-center justify-between text-xs text-muted-foreground px-1 mt-1">
-        <span>Cores = leads por estado</span>
-        <span>Bolhas = leads por cidade</span>
+        {/* Detalhes — 1/4 (fix no desktop; não rola com o viewport do mapa) */}
+        <aside className="w-full lg:w-1/4 shrink-0">
+          <div className="rounded-md border bg-white p-3 h-auto lg:h-[calc(480px+2.5rem)] lg:sticky lg:top-0 flex flex-col">
+            {!selection && (
+              <div className="flex-1 flex items-center justify-center text-center px-2">
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Clique em um estado ou cidade para ver detalhes.
+                </p>
+              </div>
+            )}
+
+            {selection?.kind === "state" && (
+              <div className="flex flex-col gap-3 min-h-0 h-full">
+                <div>
+                  <h3 className="font-semibold text-sm leading-tight">
+                    {getStateName(selection.uf)}
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {selection.uf} · Região {getStateRegion(selection.uf)}
+                  </p>
+                </div>
+
+                <div className="rounded-md bg-slate-50 border px-2.5 py-2">
+                  <p className="text-[11px] text-muted-foreground uppercase tracking-wide">
+                    Total de leads
+                  </p>
+                  <p className="text-2xl font-bold tabular-nums">
+                    {selectedState?.count ?? 0}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-1.5">
+                    Por tipo
+                  </p>
+                  <TypeList items={selectedState?.by_type || []} />
+                </div>
+
+                <div className="flex flex-col min-h-0 flex-1">
+                  <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-1.5">
+                    Por cidade
+                  </p>
+                  <div className="border rounded-md overflow-y-auto max-h-[180px] lg:max-h-none lg:flex-1">
+                    {(citiesByState.get(selection.uf) || []).length === 0 ? (
+                      <p className="text-xs text-muted-foreground p-2">
+                        Nenhuma cidade com leads neste estado.
+                      </p>
+                    ) : (
+                      <ul className="divide-y">
+                        {(citiesByState.get(selection.uf) || []).map((city) => (
+                          <li key={`${city.name}-${city.state}`}>
+                            <button
+                              type="button"
+                              className="w-full text-left px-2.5 py-1.5 text-xs hover:bg-slate-50 flex justify-between gap-2"
+                              onClick={() => selectCity(city)}
+                            >
+                              <span className="truncate">{city.name}</span>
+                              <span className="font-semibold tabular-nums shrink-0">
+                                {city.count}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {selection?.kind === "city" && selectedCity && (
+              <div className="flex flex-col gap-3">
+                <div>
+                  <button
+                    type="button"
+                    className="text-[11px] text-blue-600 hover:underline mb-1"
+                    onClick={() =>
+                      setSelection({ kind: "state", uf: selectedCity.state })
+                    }
+                  >
+                    ← Voltar ao estado
+                  </button>
+                  <h3 className="font-semibold text-sm leading-tight">
+                    {selectedCity.name}
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {selectedCity.state} · {getStateName(selectedCity.state)}
+                  </p>
+                </div>
+
+                <div className="rounded-md bg-amber-50 border border-amber-100 px-2.5 py-2">
+                  <p className="text-[11px] text-amber-800/80 uppercase tracking-wide">
+                    Total de leads
+                  </p>
+                  <p className="text-2xl font-bold tabular-nums text-amber-950">
+                    {selectedCity.count}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-1.5">
+                    Por tipo
+                  </p>
+                  <TypeList items={selectedCity.by_type || []} />
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
       </div>
     </div>
   )
